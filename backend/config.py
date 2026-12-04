@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,7 +30,8 @@ def normalize_database_url(raw_url: str | None = None) -> str:
         ).strip()
     if not url:
         if os.getenv("VERCEL"):
-            return "sqlite:////tmp/wattwise_api.db"
+            tmp_db = (Path(tempfile.gettempdir()) / "wattwise_api.db").as_posix()
+            return f"sqlite:///{tmp_db}"
         return f"sqlite:///{DEFAULT_SQLITE_PATH.as_posix()}"
     if url.startswith("postgres://"):
         return "postgresql+psycopg://" + url[len("postgres://") :]

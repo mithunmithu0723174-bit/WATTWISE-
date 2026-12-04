@@ -42,9 +42,12 @@ def test_database_url_normalization_supports_sqlite_and_postgres(monkeypatch: py
     monkeypatch.setenv("POSTGRES_URL", "postgres://neon:pw@ep-1.aws.neon.tech/wattwise?sslmode=require")
     assert normalize_database_url().startswith("postgresql+psycopg://neon:pw@")
 
+    import tempfile
+
     monkeypatch.delenv("POSTGRES_URL", raising=False)
     monkeypatch.setenv("VERCEL", "1")
-    assert normalize_database_url() == "sqlite:////tmp/wattwise_api.db"
+    expected_tmp = f"sqlite:///{(Path(tempfile.gettempdir()) / 'wattwise_api.db').as_posix()}"
+    assert normalize_database_url() == expected_tmp
 
     monkeypatch.setenv("VERCEL_URL", "wattwise-preview.vercel.app")
     assert "https://wattwise-preview.vercel.app" in parse_allowed_origins()
