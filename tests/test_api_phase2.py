@@ -29,10 +29,25 @@ def api_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         yield client
 
 
-def test_database_url_normalization_supports_sqlite_and_postgres() -> None:
+def test_database_url_normalization_supports_sqlite_and_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
+    from api.index import app as vercel_app
+    from backend.config import parse_allowed_origins
+
+    assert vercel_app.title == "WattWise API"
     assert normalize_database_url("postgres://user:pass@db.example.com:5432/wattwise").startswith("postgresql+psycopg://")
     assert normalize_database_url("postgresql://user:pass@localhost/wattwise").startswith("postgresql+psycopg://")
     assert normalize_database_url("sqlite:///./dev.db") == "sqlite:///./dev.db"
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("POSTGRES_URL", "postgres://neon:pw@ep-1.aws.neon.tech/wattwise?sslmode=require")
+    assert normalize_database_url().startswith("postgresql+psycopg://neon:pw@")
+
+    monkeypatch.delenv("POSTGRES_URL", raising=False)
+    monkeypatch.setenv("VERCEL", "1")
+    assert normalize_database_url() == "sqlite:////tmp/wattwise_api.db"
+
+    monkeypatch.setenv("VERCEL_URL", "wattwise-preview.vercel.app")
+    assert "https://wattwise-preview.vercel.app" in parse_allowed_origins()
 
 
 def test_reference_endpoints_presets_districts_and_tariffs(api_client: TestClient) -> None:
