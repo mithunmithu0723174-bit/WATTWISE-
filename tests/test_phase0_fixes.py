@@ -241,6 +241,34 @@ def test_essential_cctv_and_freezer_exempt_from_after_hours_shutoff_and_equipmen
     assert "Varies by model" in html_card
 
 
+def test_saas_calculations_bridge_uses_numeric_after_hours_and_payback_series(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify calculations.py + database.py work cleanly with numeric after_hours and calc/solar payback_curve."""
+    import calculations
+    import database
+    from calc import solar
+
+    # Isolate SQLite DB and PVGIS cache in tmp_path
+    db_file = tmp_path / "test_wattwise.db"
+    test_engine = database.create_engine(f"sqlite:///{db_file}", connect_args={"check_same_thread": False}, future=True)
+    test_session_local = database.sessionmaker(bind=test_engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    monkeypatch.setattr(database, "engine", test_engine)
+    monkeypatch.setattr(database, "SessionLocal", test_session_local)
+    monkeypatch.setattr(solar, "DEFAULT_CACHE_PATH", str(tmp_path / "pvgis.json"))
+    solar.clear_yield_cache(str(tmp_path / "pvgis.json"))
+
+    database.init_db()
+    user = database.get_user_by_username("kirana_demo")
+    assert user is not None
+    u, profile, appliances = database.get_shop_data(user.id)
+    assert u is not None and profile is not None
+    city_yields = {c["city"]: c for c in database.get_city_solar_yields()}
+
+    analytics = calculations.compute_shop_analytics(u, profile, appliances, city_yields)
+    assert "series" in analytics["solar_payback"]
+    assert len(analytics["solar_payback"]["series"]["solar_only"]) == 26
+    assert all(not isinstance(v, bool) for v in analytics["raw_df"]["after_hours"])
+
+
 def test_ai_explain_uses_google_genai_and_configurable_model() -> None:
     """ai/explain.py must use google-genai Interactions API, current Gemini 4/3.5 models, and .env.example."""
     repo_root = Path(__file__).resolve().parent.parent
