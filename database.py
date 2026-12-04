@@ -66,7 +66,7 @@ class User(Base):
     password_hash = Column(String(256), nullable=False)
     role = Column(String(32), nullable=False, default="shop_owner")  # "shop_owner" | "admin"
     shop_name = Column(String(160), nullable=False, default="My Shop")
-    city = Column(String(80), nullable=False, default="Jaipur")
+    city = Column(String(80), nullable=False, default="Bengaluru Urban")
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
     profile = relationship(
@@ -96,11 +96,17 @@ class ShopProfile(Base):
     operating_days = Column(Integer, nullable=False, default=30)
     open_hour = Column(Integer, nullable=False, default=8)
     close_hour = Column(Integer, nullable=False, default=22)
-    tariff_type = Column(String(20), nullable=False, default="tod")  # "flat" | "tod"
-    normal_rate = Column(Float, nullable=False, default=7.5)
-    peak_rate = Column(Float, nullable=False, default=10.5)
-    fixed_charge = Column(Float, nullable=False, default=350.0)
-    duty_tax_pct = Column(Float, nullable=False, default=5.0)
+    tariff_type = Column(String(20), nullable=False, default="flat")  # "flat" | "tod"
+    normal_rate = Column(Float, nullable=False, default=6.8)
+    peak_rate = Column(Float, nullable=False, default=6.8)
+    fixed_charge = Column(Float, nullable=False, default=1075.0)
+    duty_tax_pct = Column(Float, nullable=False, default=9.0)
+    district = Column(String(80), nullable=False, default="Bengaluru Urban")
+    escom = Column(String(20), nullable=False, default="BESCOM")
+    sanctioned_load_kw = Column(Float, nullable=False, default=5.0)
+    billing_month = Column(String(10), nullable=False, default="2026-11")
+    fppca_rate = Column(Float, nullable=False, default=0.0)
+    other_adjustments_rs = Column(Float, nullable=False, default=0.0)
 
     user = relationship("User", back_populates="profile")
 
@@ -269,9 +275,27 @@ DEFAULT_PRESETS: list[dict[str, Any]] = [
 ]
 
 
+def _ensure_shop_profile_columns() -> None:
+    """Add Phase 1 Karnataka tariff columns cleanly to existing SQLite tables."""
+    migrations = [
+        ("district", "VARCHAR(80) NOT NULL DEFAULT 'Bengaluru Urban'"),
+        ("escom", "VARCHAR(20) NOT NULL DEFAULT 'BESCOM'"),
+        ("sanctioned_load_kw", "FLOAT NOT NULL DEFAULT 5.0"),
+        ("billing_month", "VARCHAR(10) NOT NULL DEFAULT '2026-11'"),
+        ("fppca_rate", "FLOAT NOT NULL DEFAULT 0.0"),
+        ("other_adjustments_rs", "FLOAT NOT NULL DEFAULT 0.0"),
+    ]
+    with engine.begin() as conn:
+        cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(shop_profiles)").fetchall()}
+        for col_name, ddl in migrations:
+            if col_name not in cols:
+                conn.exec_driver_sql(f"ALTER TABLE shop_profiles ADD COLUMN {col_name} {ddl}")
+
+
 def init_db() -> None:
     """Create all tables if missing and seed initial admin, demo shop, and system configs."""
     Base.metadata.create_all(bind=engine)
+    _ensure_shop_profile_columns()
     with get_session() as session:
         # 1. Seed admin account
         admin = session.execute(select(User).where(User.username == "admin")).scalar_one_or_none()
@@ -293,7 +317,7 @@ def init_db() -> None:
                 password_hash=hash_password("demo123"),
                 role="shop_owner",
                 shop_name="Sharma Kirana & General Store",
-                city="Jaipur",
+                city="Bengaluru Urban",
             )
             session.add(demo)
             session.flush()
@@ -302,17 +326,23 @@ def init_db() -> None:
                 ShopProfile(
                     user_id=demo.id,
                     business_type="Kirana & General Store",
-                    monthly_bill=8500.0,
+                    monthly_bill=9200.0,
                     monthly_units=950.0,
                     roof_area_sqft=450.0,
                     operating_days=30,
                     open_hour=8,
                     close_hour=22,
-                    tariff_type="tod",
-                    normal_rate=7.5,
-                    peak_rate=10.5,
-                    fixed_charge=350.0,
-                    duty_tax_pct=5.0,
+                    tariff_type="flat",
+                    normal_rate=6.8,
+                    peak_rate=6.8,
+                    fixed_charge=1075.0,
+                    duty_tax_pct=9.0,
+                    district="Bengaluru Urban",
+                    escom="BESCOM",
+                    sanctioned_load_kw=5.0,
+                    billing_month="2026-11",
+                    fppca_rate=0.0,
+                    other_adjustments_rs=0.0,
                 )
             )
             for item in DEFAULT_KIRANA_APPLIANCES:
@@ -389,7 +419,7 @@ def create_shop_user(
             password_hash=hash_password(password),
             role="shop_owner",
             shop_name=shop_name.strip() or "My Shop",
-            city=city.strip() or "Jaipur",
+            city=city.strip() or "Bengaluru Urban",
         )
         session.add(user)
         session.flush()
@@ -398,17 +428,23 @@ def create_shop_user(
             ShopProfile(
                 user_id=user.id,
                 business_type=business_type,
-                monthly_bill=6500.0,
+                monthly_bill=7450.0,
                 monthly_units=750.0,
                 roof_area_sqft=350.0,
                 operating_days=30,
                 open_hour=9,
                 close_hour=21,
-                tariff_type="tod",
-                normal_rate=7.5,
-                peak_rate=10.0,
-                fixed_charge=300.0,
-                duty_tax_pct=5.0,
+                tariff_type="flat",
+                normal_rate=6.8,
+                peak_rate=6.8,
+                fixed_charge=1075.0,
+                duty_tax_pct=9.0,
+                district=city.strip() or "Bengaluru Urban",
+                escom="BESCOM",
+                sanctioned_load_kw=5.0,
+                billing_month="2026-11",
+                fppca_rate=0.0,
+                other_adjustments_rs=0.0,
             )
         )
         # Starter 3 appliances so charts render immediately
@@ -448,6 +484,12 @@ def save_shop_profile(
     peak_rate: float,
     fixed_charge: float,
     duty_tax_pct: float,
+    district: str | None = None,
+    escom: str | None = None,
+    sanctioned_load_kw: float | None = None,
+    billing_month: str | None = None,
+    fppca_rate: float | None = None,
+    other_adjustments_rs: float | None = None,
 ) -> None:
     """Persist updated shop profile and user shop_name/city to SQLite."""
     with get_session() as session:
@@ -473,6 +515,18 @@ def save_shop_profile(
         profile.peak_rate = float(peak_rate)
         profile.fixed_charge = float(fixed_charge)
         profile.duty_tax_pct = float(duty_tax_pct)
+        if district is not None:
+            profile.district = str(district).strip() or profile.district
+        if escom is not None:
+            profile.escom = str(escom).strip().upper() or profile.escom
+        if sanctioned_load_kw is not None:
+            profile.sanctioned_load_kw = float(sanctioned_load_kw)
+        if billing_month is not None:
+            profile.billing_month = str(billing_month).strip() or profile.billing_month
+        if fppca_rate is not None:
+            profile.fppca_rate = float(fppca_rate)
+        if other_adjustments_rs is not None:
+            profile.other_adjustments_rs = float(other_adjustments_rs)
 
 
 def replace_appliances(user_id: int, items: list[dict[str, Any]]) -> None:

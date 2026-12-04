@@ -5,7 +5,8 @@ Import submodules directly (`from ai.explain import explain`,
 `import ai.ocr`). Submodule names are intentionally not shadowed here.
 """
 
+from ai import chatbot as chatbot  # noqa: F401
 from ai import explain as explain  # noqa: F401
 from ai import ocr as ocr  # noqa: F401
 
-__all__ = ["explain", "ocr"]
+__all__ = ["chatbot", "explain", "ocr"]

@@ -12,7 +12,8 @@ import pandas as pd
 
 from calc.consumption import calibrate, estimate_consumption, monthly_cost
 from calc.schedule import compare_schedule
-from calc.solar import evaluate_solar, payback_curve, size_system
+from calc.solar import evaluate_solar, get_solar_yield, payback_curve, size_system
+from calc.tariffs import calculate_lt3a_bill, resolve_escom_for_district
 from calc.waste import detect_waste
 from database import Appliance, ShopProfile, User
 
@@ -55,9 +56,28 @@ def appliances_to_df(appliances: list[Appliance] | list[dict[str, Any]]) -> pd.D
     return pd.DataFrame(rows, columns=columns)
 
 
+def _is_karnataka_lt3a_profile(profile: ShopProfile) -> bool:
+    """Return True if the ShopProfile maps to a regulated Karnataka ESCOM (LT-3a)."""
+    escom_val = str(getattr(profile, "escom", "") or "").strip().upper()
+    if escom_val in {"BESCOM", "MESCOM", "CESC", "HESCOM", "GESCOM"}:
+        return True
+    district_val = str(getattr(profile, "district", "") or "").strip()
+    if district_val:
+        try:
+            resolve_escom_for_district(district_val)
+            return True
+        except ValueError:
+            return False
+    return False
+
+
 def build_tariff_spec(profile: ShopProfile) -> dict[str, Any]:
-    """Build a calc-compatible tariff dictionary from ShopProfile."""
-    if profile.tariff_type == "flat":
+    """Build a calc-compatible tariff dictionary from ShopProfile.
+
+    Karnataka LT-3(a) commercial connections have no official ToD order, so flat
+    tariff is enforced even if a legacy profile stored ``tariff_type='tod'``.
+    """
+    if profile.tariff_type == "flat" or _is_karnataka_lt3a_profile(profile):
         return {
             "type": "flat",
             "rate": float(profile.normal_rate),
@@ -135,9 +155,40 @@ def compute_shop_analytics(
     )
 
     # 4. Solar & Battery sizing
+    ka_bill = None
+    solar_max_kwp_limit = None
+    export_tariff_rs = 0.0
+    try:
+        resolved_ka = resolve_escom_for_district(getattr(profile, "district", None) or user.city)
+        escom_code = getattr(profile, "escom", None) or resolved_ka["escom"]
+        load_kw = float(getattr(profile, "sanctioned_load_kw", 5.0) or 5.0)
+        bmonth = str(getattr(profile, "billing_month", "2026-11") or "2026-11")
+        fppca_val = float(getattr(profile, "fppca_rate", 0.0) or 0.0)
+        other_adj = float(getattr(profile, "other_adjustments_rs", 0.0) or 0.0)
+        ka_bill = calculate_lt3a_bill(
+            escom_code,
+            sanctioned_load_kw=load_kw,
+            units_kwh=float(profile.monthly_units),
+            billing_month=bmonth,
+            fppca_rs_per_kwh=fppca_val if fppca_val != 0.0 else None,
+            other_adjustments_rs=other_adj,
+        )
+        solar_max_kwp_limit = min(load_kw, 1000.0)
+        export_tariff_rs = float(ka_bill["dspv_rules"]["export_tariff_dcr_inr_per_kwh"])
+    except ValueError:
+        ka_bill = None
+
     city_info = (city_yields or {}).get(user.city, {})
-    solar_yield = float(city_info.get("peak_sun_hours", 4.8))
-    subsidy_info = str(city_info.get("subsidy_info", "Standard commercial rooftop net-metering applies."))
+    if ka_bill is not None and not city_info:
+        yield_info = get_solar_yield(ka_bill["lat"], ka_bill["lon"], timeout_s=2.0)
+        solar_yield = float(yield_info["yield_kwh_per_kwp_day"])
+        subsidy_info = (
+            f"Karnataka DSPV Net Metering ({ka_bill['escom']}): up to {load_kw:.1f} kW; "
+            "export credit Rs 3.11/kWh (DCR). No PM Surya Ghar / Gruha Jyothi subsidy for shops."
+        )
+    else:
+        solar_yield = float(city_info.get("peak_sun_hours", 4.8))
+        subsidy_info = str(city_info.get("subsidy_info", "Standard commercial rooftop net-metering applies."))
     roof_area_m2 = float(profile.roof_area_sqft) * SQFT_TO_M2
 
     solar_sizing = size_system(
@@ -145,12 +196,15 @@ def compute_shop_analytics(
         roof_area_m2=roof_area_m2,
         daily_yield_kwh_per_kwp=solar_yield,
         days_per_month=days_per_month,
+        max_kwp_limit=solar_max_kwp_limit,
     )
     solar_eval = evaluate_solar(
         monthly_kwh=float(profile.monthly_units),
         tariff=effective_rate,
         solar_yield=solar_yield,
         roof_area_m2=roof_area_m2,
+        system_kwp=solar_sizing["recommended_kwp"] if solar_sizing["recommended_kwp"] > 0 else None,
+        export_tariff_inr_per_kwh=export_tariff_rs,
     )
     solar_payback = payback_curve(evaluation=solar_eval)
 
@@ -183,6 +237,7 @@ def compute_shop_analytics(
         "solar_sizing": solar_sizing,
         "solar_eval": solar_eval,
         "solar_payback": solar_payback,
+        "karnataka_bill": ka_bill,
         "action_plan": action_plan,
     }
 

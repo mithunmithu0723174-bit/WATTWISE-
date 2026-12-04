@@ -64,6 +64,56 @@ _CURRENCY_AMOUNT_RE = re.compile(
     re.IGNORECASE,
 )
 
+_MONTH_MAP = {
+    "jan": "01", "january": "01",
+    "feb": "02", "february": "02",
+    "mar": "03", "march": "03",
+    "apr": "04", "april": "04",
+    "may": "05",
+    "jun": "06", "june": "06",
+    "jul": "07", "july": "07",
+    "aug": "08", "august": "08",
+    "sep": "09", "sept": "09", "september": "09",
+    "oct": "10", "october": "10",
+    "nov": "11", "november": "11",
+    "dec": "12", "december": "12",
+}
+_ISO_MONTH_RE = re.compile(r"\b(20\d{2})[-/](0[1-9]|1[0-2])\b")
+_TEXT_MONTH_RE = re.compile(
+    r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+    r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[-,\s/]*(20\d{2})\b",
+    re.IGNORECASE,
+)
+_SLASH_MONTH_RE = re.compile(r"(?:billing\s*month|bill\s*month|month)\s*[:=\-]?\s*(0[1-9]|1[0-2])[-/](20\d{2})\b", re.IGNORECASE)
+_SANCTIONED_LOAD_RE = re.compile(
+    r"(?:sanctioned|contract|connected)\s*(?:load|demand)\s*[:=\-]?\s*(\d+(?:\.\d{1,2})?)\s*(?:kw|kva)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_billing_month(text: str) -> str | None:
+    m = _ISO_MONTH_RE.search(text)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}"
+    m2 = _TEXT_MONTH_RE.search(text)
+    if m2:
+        mon = _MONTH_MAP.get(m2.group(1).lower())
+        if mon:
+            return f"{m2.group(2)}-{mon}"
+    m3 = _SLASH_MONTH_RE.search(text)
+    if m3:
+        return f"{m3.group(2)}-{m3.group(1)}"
+    return None
+
+
+def _extract_sanctioned_load_kw(text: str) -> float | None:
+    m = _SANCTIONED_LOAD_RE.search(text)
+    if m:
+        val = _to_float(m.group(1))
+        if val is not None and 0.5 <= val <= 1000.0:
+            return val
+    return None
+
 
 def _to_float(raw: str) -> float | None:
     try:
@@ -125,6 +175,8 @@ def parse_bill_text(text: str) -> dict[str, Any]:
         return {
             "units_kwh": None,
             "amount_inr": None,
+            "billing_month": None,
+            "sanctioned_load_kw": None,
             "raw_text": "",
             "confidence": "none",
             "warnings": ["No readable text found in bill."],
@@ -133,6 +185,8 @@ def parse_bill_text(text: str) -> dict[str, Any]:
 
     units_kwh = _extract_units_from_text(cleaned, warnings)
     amount_inr = _extract_amount_from_text(cleaned)
+    billing_month = _extract_billing_month(cleaned)
+    sanctioned_load_kw = _extract_sanctioned_load_kw(cleaned)
 
     if units_kwh is None:
         warnings.append("Could not reliably detect billed units (kWh).")
@@ -149,6 +203,8 @@ def parse_bill_text(text: str) -> dict[str, Any]:
     return {
         "units_kwh": units_kwh,
         "amount_inr": amount_inr,
+        "billing_month": billing_month,
+        "sanctioned_load_kw": sanctioned_load_kw,
         "raw_text": cleaned,
         "confidence": confidence,
         "warnings": warnings,
@@ -210,6 +266,8 @@ def extract_bill_data(
         return {
             "units_kwh": None,
             "amount_inr": None,
+            "billing_month": None,
+            "sanctioned_load_kw": None,
             "raw_text": "",
             "confidence": "none",
             "warnings": [],
@@ -229,6 +287,8 @@ def extract_bill_data(
         return {
             "units_kwh": None,
             "amount_inr": None,
+            "billing_month": None,
+            "sanctioned_load_kw": None,
             "raw_text": "",
             "confidence": "none",
             "warnings": [],
@@ -241,6 +301,8 @@ def extract_bill_data(
         return {
             "units_kwh": None,
             "amount_inr": None,
+            "billing_month": None,
+            "sanctioned_load_kw": None,
             "raw_text": "",
             "confidence": "none",
             "warnings": [],

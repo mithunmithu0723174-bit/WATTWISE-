@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from types import SimpleNamespace
 from typing import Any
 
@@ -11,6 +12,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from auth import logout_user
+from calc.tariffs import list_karnataka_districts, resolve_escom_for_district
 from calculations import compute_shop_analytics, run_schedule_comparison
 from chatbot import ask_energy_advisor, get_ai_provider_label
 from database import (
@@ -61,6 +63,12 @@ def _load_shop_bundle(user_id: int, cache_epoch: int) -> dict[str, Any] | None:
         peak_rate=float(profile.peak_rate),
         fixed_charge=float(profile.fixed_charge),
         duty_tax_pct=float(profile.duty_tax_pct),
+        district=str(getattr(profile, "district", "Bengaluru Urban") or "Bengaluru Urban"),
+        escom=str(getattr(profile, "escom", "BESCOM") or "BESCOM"),
+        sanctioned_load_kw=float(getattr(profile, "sanctioned_load_kw", 5.0) or 5.0),
+        billing_month=str(getattr(profile, "billing_month", "2026-11") or "2026-11"),
+        fppca_rate=float(getattr(profile, "fppca_rate", 0.0) or 0.0),
+        other_adjustments_rs=float(getattr(profile, "other_adjustments_rs", 0.0) or 0.0),
     )
     app_list = [
         SimpleNamespace(
@@ -69,7 +77,7 @@ def _load_shop_bundle(user_id: int, cache_epoch: int) -> dict[str, Any] | None:
             quantity=int(a.quantity),
             daily_hours=float(a.daily_hours),
             peak_hours=float(a.peak_hours),
-            after_hours=bool(a.after_hours),
+            after_hours=float(0.0 if isinstance(a.after_hours, bool) else (a.after_hours or 0.0)),
             category=a.category or "other",
         )
         for a in appliances
@@ -90,8 +98,8 @@ def _svg_header(icon_svg: str, title: str, subtitle: str) -> None:
         <div class="ww-section-header">
             <div class="ww-section-icon">{icon_svg}</div>
             <div>
-                <h2>{title}</h2>
-                <p>{subtitle}</p>
+                <h2>{html.escape(title)}</h2>
+                <p>{html.escape(subtitle)}</p>
             </div>
         </div>
         """,
@@ -100,12 +108,12 @@ def _svg_header(icon_svg: str, title: str, subtitle: str) -> None:
 
 
 def _kpi_card(label: str, value: str, delta: str = "", tone: str = "default", accent: str = "cerulean") -> str:
-    delta_html = f'<div class="ww-kpi-delta ww-tone-{tone}">{delta}</div>' if delta else ""
+    delta_html = f'<div class="ww-kpi-delta ww-tone-{html.escape(tone)}">{html.escape(delta)}</div>' if delta else ""
     accent_cls = " ww-accent-rose" if accent == "rose" else ""
     return (
         f'<div class="ww-kpi-card{accent_cls}">'
-        f'<div class="ww-kpi-label">{label}</div>'
-        f'<div class="ww-kpi-value">{value}</div>'
+        f'<div class="ww-kpi-label">{html.escape(label)}</div>'
+        f'<div class="ww-kpi-value">{html.escape(value)}</div>'
         f'{delta_html}'
         f'</div>'
     )
@@ -140,10 +148,10 @@ def render_shop_portal(auth_user: dict[str, Any]) -> None:
                 <span>WattWise</span>
             </div>
             <div class="ww-sidebar-profile">
-                <div class="ww-avatar">{user.shop_name[:2].upper()}</div>
+                <div class="ww-avatar">{html.escape(user.shop_name[:2].upper())}</div>
                 <div>
-                    <div class="ww-profile-name">{user.shop_name}</div>
-                    <div class="ww-profile-meta">{profile.business_type} &bull; {user.city}</div>
+                    <div class="ww-profile-name">{html.escape(user.shop_name)}</div>
+                    <div class="ww-profile-meta">{html.escape(profile.business_type)} &bull; {html.escape(user.city)}</div>
                 </div>
             </div>
             """,
@@ -215,6 +223,24 @@ def _render_money_flow(profile: Any, analytics: dict[str, Any], p: dict[str, str
     k4.markdown(_kpi_card("Duty & Fixed Charges", f"₹{cost_res['fixed_charge'] + analytics['duty_tax_inr']:,.0f}", f"Fixed ₹{cost_res['fixed_charge']:.0f} + {profile.duty_tax_pct:.1f}% tax"), unsafe_allow_html=True)
 
     st.write("")
+    ka_bill = analytics.get("karnataka_bill")
+    if ka_bill is not None:
+        st.markdown(
+            f"**{ka_bill['escom']} LT-3(a) Commercial ({ka_bill['district']}, {ka_bill['billing_month']}, {ka_bill['financial_year']})** · "
+            "No ToD for LT-3(a) · No Gruha Jyothi for shops"
+        )
+        ka_rows = [
+            {
+                "Bill Component": item["label"],
+                "Rate / Basis": item["rate_display"],
+                "Amount (₹)": item["amount_rs"],
+                "Verification": item["verification_status"].upper(),
+                "Formula": item["formula"],
+            }
+            for item in ka_bill["line_items"]
+        ]
+        st.dataframe(pd.DataFrame(ka_rows), use_container_width=True, hide_index=True)
+
     cal_df = analytics["calibrated_df"]
     if cal_df.empty:
         st.info("Add appliances in **My Shop & Appliances** to view your consumption breakdown.")
@@ -532,12 +558,25 @@ def _render_shop_editor(
     if profile.business_type not in business_types:
         business_types.append(profile.business_type)
 
+    ka_districts = list_karnataka_districts()
     with st.form("shop_profile_form"):
         st.subheader("1. Shop & Tariff Configuration")
         c1, c2, c3 = st.columns(3)
         shop_name = c1.text_input("Shop Name", value=user.shop_name)
         city = c2.selectbox("City", options=city_names, index=city_names.index(user.city))
         business_type = c3.selectbox("Business Type", options=business_types, index=business_types.index(profile.business_type))
+
+        k1, k2, k3 = st.columns(3)
+        cur_dist = profile.district if profile.district in ka_districts else "Bengaluru Urban"
+        district = k1.selectbox("Karnataka District (auto ESCOM)", options=ka_districts, index=ka_districts.index(cur_dist))
+        sanctioned_load_kw = k2.number_input("Sanctioned Load (kW)", min_value=1.0, max_value=149.0, value=float(profile.sanctioned_load_kw), step=0.5)
+        month_opts = [
+            "2026-12", "2026-11", "2026-10", "2026-09", "2026-08",
+            "2026-07", "2026-06", "2026-05", "2026-04",
+            "2026-03", "2026-02", "2026-01", "2025-12",
+        ]
+        cur_m = profile.billing_month if profile.billing_month in month_opts else "2026-11"
+        billing_month = k3.selectbox("Billing Month", options=month_opts, index=month_opts.index(cur_m))
 
         b1, b2, b3, b4 = st.columns(4)
         monthly_bill = b1.number_input("Monthly Bill (₹)", min_value=0.0, value=float(profile.monthly_bill), step=100.0)
@@ -548,13 +587,17 @@ def _render_shop_editor(
         t1, t2, t3, t4, t5, t6 = st.columns(6)
         open_hour = t1.number_input("Open Hour (0-23)", min_value=0, max_value=23, value=int(profile.open_hour))
         close_hour = t2.number_input("Close Hour (1-24)", min_value=1, max_value=24, value=int(profile.close_hour))
-        tariff_type = t3.selectbox("Tariff Type", options=["tod", "flat"], index=0 if profile.tariff_type == "tod" else 1)
+        tariff_type = t3.selectbox("Tariff Type", options=["flat", "tod"], index=0 if profile.tariff_type == "flat" else 1)
         normal_rate = t4.number_input("Normal Rate (₹/kWh)", min_value=0.0, value=float(profile.normal_rate), step=0.25)
         peak_rate = t5.number_input("Peak Rate (₹/kWh)", min_value=0.0, value=float(profile.peak_rate), step=0.25)
         fixed_charge = t6.number_input("Fixed Charge (₹)", min_value=0.0, value=float(profile.fixed_charge), step=25.0)
-        duty_tax_pct = st.number_input("Electricity Duty / Tax (%)", min_value=0.0, max_value=30.0, value=float(profile.duty_tax_pct), step=0.5)
+        a1, a2, a3 = st.columns(3)
+        duty_tax_pct = a1.number_input("Electricity Duty / Tax (%)", min_value=0.0, max_value=30.0, value=float(profile.duty_tax_pct), step=0.5)
+        fppca_rate = a2.number_input("Bill FPPCA (₹/kWh, 0 if unverified)", min_value=-5.0, max_value=5.0, value=float(profile.fppca_rate), step=0.05)
+        other_adjustments_rs = a3.number_input("Other Adjustments (₹)", min_value=-10000.0, max_value=25000.0, value=float(profile.other_adjustments_rs), step=10.0)
 
         if st.form_submit_button("Save Shop & Tariff Settings", type="primary"):
+            escom_resolved = resolve_escom_for_district(district)["escom"]
             save_shop_profile(
                 user.id,
                 shop_name=shop_name,
@@ -571,6 +614,12 @@ def _render_shop_editor(
                 peak_rate=peak_rate,
                 fixed_charge=fixed_charge,
                 duty_tax_pct=duty_tax_pct,
+                district=district,
+                escom=escom_resolved,
+                sanctioned_load_kw=sanctioned_load_kw,
+                billing_month=billing_month,
+                fppca_rate=fppca_rate,
+                other_adjustments_rs=other_adjustments_rs,
             )
             st.session_state["auth_user"]["shop_name"] = shop_name
             st.session_state["auth_user"]["city"] = city

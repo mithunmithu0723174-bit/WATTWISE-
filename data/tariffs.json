@@ -104,91 +104,205 @@
     },
     "karnataka": {
       "state_name": "Karnataka",
-      "utility": "BESCOM (Bangalore Electricity Supply Company)",
+      "utility": "BESCOM, MESCOM, CESC (Mysuru), HESCOM, GESCOM",
       "regulator": "Karnataka Electricity Regulatory Commission (KERC)",
-      "tariff_category": "LT-3 (Commercial)",
-      "is_approximate": true,
-      "statutory_levies_note": "Approximate additional levies: 9% Electricity Tax on fixed + energy charges, plus periodic Fuel & Power Purchase Cost Adjustment (FPPCA).",
+      "tariff_category": "LT-3(a) Commercial",
+      "is_approximate": false,
+      "verification_status": "verified",
+      "last_checked_date": "2026-12-04",
+      "statutory_levies_note": "9% Electricity Tax ad valorem (GoK Notification No. 24 dtd 19.07.2018), P&G Surcharge ₹0.35/kWh in FY2026-27 (KERC Order 18.03.2025), monthly variable FPPCA per ESCOM (unverified months default to manual input), and FY25 APR True-Up adjustments (KERC Order 17.04.2026, May 2026–Apr 2027).",
+      "evidence_notes": {
+        "fy2026_27_rate_conflict_resolution": "KERC MYT Order dated 27.03.2025 set LT-3(a) for FY2025-26 at ₹215/kW + ₹7.00/kWh and FY2026-27 at ₹215/kW + ₹6.80/kWh (Annexure-9 p.536; confirmed by BESCOM Electricity Tariff 2026-2028 uploaded April 2026 p.18). KERC Review Order RP No. 08/2025 dated 03.03.2026 explicitly revised ONLY FY2025-26 to ₹235/kW + ₹7.10/kWh (RP08 Order p.22; confirmed by HESCOM OM CYS-1016 dated 30.04.2026 recovering FY2025-26 arrears in May–Aug 2026). Optional Demand-Based Tariff (>5 kW to <150 kW) carries ₹235/kW fixed charge in all three years with ₹6.80/kWh energy charge in FY2026-27.",
+        "tod_lt3a_rule": "ToD does NOT apply to LT-3(a) commercial shops. Verified in KERC TO-2025 Annexure-9 Section 26 (p.527) and BESCOM Tariff 2026-2028 Section 26 (p.7): ToD is permitted only for HT-2(a/b/c), optional HT-1, optional LT-5 Industrial, and LT-6(c) KSRTC/BMTC depots.",
+        "gruha_jyothi_rule": "Gruha Jyothi (200 units free subsidy) applies strictly to domestic LT-1 / BJ / KJ residential installations (GoK Order 15.06.2023) and NEVER applies to LT-3(a) shops."
+      },
       "sources": [
         {
-          "title": "BESCOM Official Tariff Portal (LT-3 Commercial)",
-          "url": "https://bescom.karnataka.gov.in"
+          "title": "KERC Multi-Year Tariff Order 2025 (FY2025-26 to FY2027-28, dated 27.03.2025)",
+          "url": "https://gescom.karnataka.gov.in/storage/pdf-files/Gescom%20tariff/TariffOrder202527-03-2025.pdf",
+          "effective_date": "2025-04-01",
+          "last_checked_date": "2026-12-04"
         },
         {
-          "title": "Karnataka Electricity Regulatory Commission (KERC) Tariff Orders",
-          "url": "https://kerc.karnataka.gov.in"
+          "title": "BESCOM Official Electricity Tariff 2026 to 2028 Booklet",
+          "url": "https://bescom.karnataka.gov.in/uploads/media_to_upload1775021662.pdf",
+          "effective_date": "2026-04-01",
+          "last_checked_date": "2026-12-04"
+        },
+        {
+          "title": "KERC Order dated 03.03.2026 in RP No. 08/2025 (FY2025-26 Redetermination)",
+          "url": "https://cescmysore.karnataka.gov.in/uploads/RP08%20of%202025%20KERC%20Order_1772608945.pdf",
+          "effective_date": "2025-04-01",
+          "last_checked_date": "2026-12-04"
+        },
+        {
+          "title": "HESCOM Official Memorandum CYS-1016 dated 30.04.2026 on RP-08 FY2025-26 Only Application",
+          "url": "https://hescom.karnataka.gov.in/uploads/OMRP08RAPDRPDtd%20300426_1777723216.pdf",
+          "effective_date": "2026-05-01",
+          "last_checked_date": "2026-12-04"
+        },
+        {
+          "title": "KERC P&G Surcharge (Govt. Portion) Order 18.03.2025 & Amendment 27.03.2025",
+          "url": "https://gescom.karnataka.gov.in/storage/pdf-files/Gescom%20tariff/PandGSurchargeOrder18-03-2025withAmendment27-03-2025.pdf",
+          "effective_date": "2025-04-01",
+          "last_checked_date": "2026-12-04"
+        },
+        {
+          "title": "KERC APR FY2024-25 True-Up Orders dated 17.04.2026 (all ESCOMs)",
+          "url": "https://kerc.karnataka.gov.in/147/annual-performance-review-2026/en",
+          "effective_date": "2026-05-01",
+          "last_checked_date": "2026-12-04"
+        },
+        {
+          "title": "KERC (Grid Interactive DSPV Plants) Regulations 2026 & Generic Tariff Order 25.08.2026",
+          "url": "https://kerc.karnataka.gov.in/uploads/48561787653428.pdf",
+          "effective_date": "2026-08-25",
+          "last_checked_date": "2026-12-04"
         }
       ],
+      "lt3a_by_fy": {
+        "FY2025-26": {
+          "energy_charge_inr_per_kwh": 7.10,
+          "fixed_charge_inr_per_kw": 235.0,
+          "demand_based_fixed_charge_inr_per_kw": 235.0,
+          "pg_surcharge_inr_per_kwh": 0.36,
+          "rural_panchayat_rebate_inr_per_kwh": 0.20,
+          "effective_date": "2025-04-01",
+          "last_checked_date": "2026-12-04",
+          "verification_status": "verified",
+          "source_url": "https://cescmysore.karnataka.gov.in/uploads/RP08%20of%202025%20KERC%20Order_1772608945.pdf",
+          "notes": "Retrospectively revised for FY2025-26 only by RP No. 08/2025 dated 03.03.2026 (originally ₹215/kW & ₹7.00/kWh under TO-2025)."
+        },
+        "FY2026-27": {
+          "energy_charge_inr_per_kwh": 6.80,
+          "fixed_charge_inr_per_kw": 215.0,
+          "demand_based_fixed_charge_inr_per_kw": 235.0,
+          "pg_surcharge_inr_per_kwh": 0.35,
+          "rural_panchayat_rebate_inr_per_kwh": 0.20,
+          "effective_date": "2026-04-01",
+          "last_checked_date": "2026-12-04",
+          "verification_status": "verified",
+          "source_url": "https://bescom.karnataka.gov.in/uploads/media_to_upload1775021662.pdf",
+          "notes": "In-force KERC MYT FY2026-27 LT-3(a) schedule (₹6.80/kWh, ₹215/kW standard; ₹235/kW only for optional Demand-Based Tariff >5 kW to <150 kW) + ₹0.35/kWh P&G Surcharge."
+        },
+        "FY2027-28": {
+          "energy_charge_inr_per_kwh": 6.60,
+          "fixed_charge_inr_per_kw": 215.0,
+          "demand_based_fixed_charge_inr_per_kw": 235.0,
+          "pg_surcharge_inr_per_kwh": 0.34,
+          "rural_panchayat_rebate_inr_per_kwh": 0.20,
+          "effective_date": "2027-04-01",
+          "last_checked_date": "2026-12-04",
+          "verification_status": "verified",
+          "source_url": "https://gescom.karnataka.gov.in/storage/pdf-files/Gescom%20tariff/TariffOrder202527-03-2025.pdf",
+          "notes": "Approved KERC MYT FY2027-28 LT-3(a) schedule + ₹0.34/kWh P&G Surcharge."
+        }
+      },
+      "electricity_tax": {
+        "rate_pct": 9.0,
+        "basis": "ad_valorem_excluding_arrears",
+        "effective_date": "2018-07-19",
+        "last_checked_date": "2026-12-04",
+        "verification_status": "verified",
+        "source_url": "https://bescom.karnataka.gov.in/uploads/media_to_upload1775021662.pdf",
+        "notes": "GoK Notification No. 24 dated 19.07.2018 (9% ad valorem on charges payable excluding arrears; BESCOM Tariff 2026-2028 p.43)."
+      },
+      "tod_applicable": false,
+      "gruha_jyothi_applicable_to_shops": false,
+      "escoms": {
+        "BESCOM": {
+          "name": "Bangalore Electricity Supply Company Limited",
+          "apr_fy25_trueup_paise_per_kwh": 56.0,
+          "apr_trueup_effective_date": "2026-05-01",
+          "apr_trueup_end_date": "2027-04-30",
+          "apr_trueup_source_url": "https://bescom.karnataka.gov.in/uploads/media_to_upload1777654918.pdf",
+          "apr_trueup_status": "verified",
+          "fppca_default_status": "unverified",
+          "fppca_monthly_inr_per_kwh": {},
+          "last_checked_date": "2026-12-04"
+        },
+        "MESCOM": {
+          "name": "Mangalore Electricity Supply Company Limited",
+          "apr_fy25_trueup_paise_per_kwh": -9.0,
+          "apr_trueup_effective_date": "2026-05-01",
+          "apr_trueup_end_date": "2027-04-30",
+          "apr_trueup_source_url": "https://kerc.karnataka.gov.in/uploads/19911776426955.pdf",
+          "apr_trueup_status": "verified",
+          "fppca_default_status": "unverified",
+          "fppca_monthly_inr_per_kwh": {},
+          "last_checked_date": "2026-12-04"
+        },
+        "CESC": {
+          "name": "Chamundeshwari Electricity Supply Corporation Limited",
+          "apr_fy25_trueup_paise_per_kwh": 15.0,
+          "apr_trueup_effective_date": "2026-05-01",
+          "apr_trueup_end_date": "2027-04-30",
+          "apr_trueup_source_url": "https://cescmysore.karnataka.gov.in/uploads/CESC%20APR%20Order_1776496554.pdf",
+          "apr_trueup_status": "verified",
+          "fppca_default_status": "unverified",
+          "fppca_monthly_inr_per_kwh": {},
+          "last_checked_date": "2026-12-04"
+        },
+        "HESCOM": {
+          "name": "Hubli Electricity Supply Company Limited",
+          "apr_fy25_trueup_paise_per_kwh": -10.0,
+          "apr_trueup_effective_date": "2026-05-01",
+          "apr_trueup_end_date": "2027-04-30",
+          "apr_trueup_source_url": "https://hescom.karnataka.gov.in/uploads/APR2025KERCOrder17042026OM_1776853403.pdf",
+          "apr_trueup_status": "verified",
+          "fppca_default_status": "unverified",
+          "fppca_monthly_inr_per_kwh": {
+            "2026-12": {
+              "rate_inr_per_kwh": -0.14,
+              "effective_date": "2026-12-01",
+              "last_checked_date": "2026-12-04",
+              "verification_status": "verified",
+              "source_url": "https://hescom.karnataka.gov.in/uploads/FPPCADec2026Order_1796363181.pdf"
+            }
+          },
+          "last_checked_date": "2026-12-04"
+        },
+        "GESCOM": {
+          "name": "Gulbarga Electricity Supply Company Limited",
+          "apr_fy25_trueup_paise_per_kwh": -10.0,
+          "apr_trueup_effective_date": "2026-05-01",
+          "apr_trueup_end_date": "2027-04-30",
+          "apr_trueup_source_url": "https://kerc.karnataka.gov.in/uploads/71291776427202.pdf",
+          "apr_trueup_status": "verified",
+          "fppca_default_status": "unverified",
+          "fppca_monthly_inr_per_kwh": {},
+          "last_checked_date": "2026-12-04"
+        }
+      },
+      "dspv_rooftop_solar": {
+        "net_metering_eligible_lt3a": true,
+        "min_kw": 1.0,
+        "max_kw_rule": "min(sanctioned_load_kw, 1000.0)",
+        "dc_tolerance_pct_up_to_10kw": 10.0,
+        "export_tariff_dcr_inr_per_kwh": 3.11,
+        "export_tariff_non_dcr_inr_per_kwh": 2.34,
+        "cuf_pct": 19.0,
+        "benchmark_capex_non_dcr_inr_per_kw": 27090.0,
+        "benchmark_capex_dcr_inr_per_kw": 36015.0,
+        "pm_surya_ghar_eligible_for_shops": false,
+        "effective_date": "2026-08-25",
+        "last_checked_date": "2026-12-04",
+        "verification_status": "verified",
+        "source_url": "https://kerc.karnataka.gov.in/uploads/48561787653428.pdf"
+      },
       "flat": {
-        "label": "LT-3(a) Flat Commercial",
-        "is_approximate": true,
-        "energy_charge_inr_per_kwh": 7.10,
-        "energy_charge_range_inr_per_kwh": [6.80, 8.00],
-        "fixed_charge_inr": 235.0,
+        "label": "LT-3(a) Commercial (FY2026-27 Verified)",
+        "is_approximate": false,
+        "verification_status": "verified",
+        "effective_date": "2026-04-01",
+        "last_checked_date": "2026-12-04",
+        "source_url": "https://bescom.karnataka.gov.in/uploads/media_to_upload1775021662.pdf",
+        "energy_charge_inr_per_kwh": 6.80,
+        "energy_charge_range_inr_per_kwh": [6.60, 7.10],
+        "fixed_charge_inr": 215.0,
         "fixed_charge_range_inr": [215.0, 235.0],
         "fixed_charge_basis": "per_kw_per_month",
-        "notes": "Approximate FY 2025-26 KERC review order flat commercial rate ~₹7.10/kWh and ~₹235/kW/month fixed charge (varies ₹215-₹235/kW across recent cycles and Demand-Based Tariff options)."
-      },
-      "tod": {
-        "label": "BESCOM Commercial Time-of-Day (ToD Reference)",
-        "is_approximate": true,
-        "applicability": "KERC ToD surcharge/incentive structure (mandatory for HT commercial; indicative benchmark for smart-metered LT commercial demand-based connections).",
-        "base_energy_inr_per_kwh": 7.10,
-        "fixed_charge_inr": 235.0,
-        "fixed_charge_basis": "per_kw_per_month",
-        "peak_hours": ["06:00-09:00", "18:00-22:00"],
-        "off_peak_hours": ["22:00-06:00"],
-        "normal_hours": ["09:00-18:00"],
-        "peak_rate_inr_per_kwh": 8.35,
-        "off_peak_rate_inr_per_kwh": 6.10,
-        "normal_rate_inr_per_kwh": 7.10,
-        "slots": [
-          {
-            "name": "Morning Peak",
-            "type": "peak",
-            "start": "06:00",
-            "end": "09:00",
-            "hours": 3,
-            "multiplier": 1.0,
-            "adder_inr_per_kwh": 1.0,
-            "effective_rate_inr_per_kwh": 8.10,
-            "notes": "Approximate +₹1.00/kWh (+100 paise) morning peak adder within KERC 100-150 paise range."
-          },
-          {
-            "name": "Daytime Normal",
-            "type": "normal",
-            "start": "09:00",
-            "end": "18:00",
-            "hours": 9,
-            "multiplier": 1.0,
-            "adder_inr_per_kwh": 0.0,
-            "effective_rate_inr_per_kwh": 7.10,
-            "notes": "Standard base commercial energy rate."
-          },
-          {
-            "name": "Evening Peak",
-            "type": "peak",
-            "start": "18:00",
-            "end": "22:00",
-            "hours": 4,
-            "multiplier": 1.0,
-            "adder_inr_per_kwh": 1.25,
-            "effective_rate_inr_per_kwh": 8.35,
-            "notes": "Approximate +₹1.25/kWh (+125 paise) evening peak adder within KERC 100-150 paise range."
-          },
-          {
-            "name": "Night Off-Peak Incentive",
-            "type": "off_peak",
-            "start": "22:00",
-            "end": "06:00",
-            "hours": 8,
-            "multiplier": 1.0,
-            "adder_inr_per_kwh": -1.0,
-            "effective_rate_inr_per_kwh": 6.10,
-            "notes": "Approximate -₹1.00/kWh night incentive (KERC special night incentive range ₹1.00-₹2.00/kWh)."
-          }
-        ],
-        "notes": "Standard LT-3 shops without ToD meters pay the flat ~₹7.10/kWh rate; ToD values illustrate peak/night load-shifting impact under KERC ToD norms."
+        "notes": "Verified FY2026-27 LT-3(a) commercial rate: ₹6.80/kWh + ₹215/kW/month fixed charge (optional Demand-Based >5 kW: ₹235/kW). RP-08/2025 (₹7.10/kWh + ₹235/kW) applied to FY2025-26 only."
       }
     },
     "tamil_nadu": {

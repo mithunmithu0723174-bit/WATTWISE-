@@ -33,6 +33,14 @@ from calc.consumption import (  # noqa: E402
 from calc.schedule import compare_schedule  # noqa: E402
 from calc.schema import build_audit_result  # noqa: E402
 from calc.solar import evaluate_solar, get_solar_yield, payback_curve, size_system  # noqa: E402
+from calc.tariffs import (  # noqa: E402
+    billing_fy_for_month,
+    calculate_lt3a_bill,
+    evaluate_bill_reproduction,
+    list_karnataka_districts,
+    load_karnataka_tariff_data,
+    resolve_escom_for_district,
+)
 from calc.waste import detect_waste  # noqa: E402
 
 try:
@@ -113,9 +121,17 @@ _PRESET_SPECS: dict[str, dict[str, Any]] = {
         "csv_file": "sample_shop.csv",
         "business_type": "Kirana / Grocery",
         "city": "Bengaluru",
+        "district": "Bengaluru Urban",
         "state_key": "karnataka",
         "tariff_mode": "flat",
-        "bill_rs": 12200.0,
+        "sanctioned_load_kw": 5.0,
+        "billing_month": "2026-11",
+        "fppca_rs_per_kwh": 0.0,
+        "tax_base": "energy_and_fixed",
+        "demand_based_optional": False,
+        "rural_panchayat_rebate": False,
+        "other_adjustments_rs": 0.0,
+        "bill_rs": 13273.0,
         "bill_kwh": 1559.0,
         "duty_pct": 9.0,
         "open_hour": 7,
@@ -195,18 +211,22 @@ def load_sample_presets() -> dict[str, dict[str, Any]]:
         state_cfg = states.get(spec["state_key"], {})
         flat_cfg = state_cfg.get("flat", {})
         tod_cfg = state_cfg.get("tod", {})
-        mode = spec["tariff_mode"]
+        mode = "flat" if spec["state_key"] == "karnataka" else spec["tariff_mode"]
+        sanctioned_load_kw = float(spec.get("sanctioned_load_kw", 5.0))
+        fixed_total_rs = float(
+            (tod_cfg if mode == "tod" else flat_cfg).get("fixed_charge_inr", 215.0)
+        )
+        if spec["state_key"] == "karnataka":
+            fixed_total_rs = fixed_total_rs * sanctioned_load_kw
 
         presets[label] = {
             **spec,
             "appliances_df": valid_df,
             "tariff_type": "Time-of-Day (ToD)" if mode == "tod" else "Flat",
-            "flat_rate_rs": float(flat_cfg.get("energy_charge_inr_per_kwh", 8.0)),
-            "normal_rate_rs": float(tod_cfg.get("off_peak_rate_inr_per_kwh", 7.0)),
-            "peak_rate_rs": float(tod_cfg.get("peak_rate_inr_per_kwh", 9.0)),
-            "fixed_charge_rs": float(
-                (tod_cfg if mode == "tod" else flat_cfg).get("fixed_charge_inr", 250.0)
-            ),
+            "flat_rate_rs": float(flat_cfg.get("energy_charge_inr_per_kwh", 6.80)),
+            "normal_rate_rs": float(tod_cfg.get("off_peak_rate_inr_per_kwh", 6.80)),
+            "peak_rate_rs": float(tod_cfg.get("peak_rate_inr_per_kwh", 6.80)),
+            "fixed_charge_rs": fixed_total_rs,
         }
     return presets
 
@@ -389,7 +409,24 @@ def format_action_card_html(act: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 def _to_engine_tariff(tariff: dict[str, Any]) -> dict[str, Any]:
-    """Convert UI tariff controls into calc.consumption.parse_tariff format."""
+    """Convert UI tariff controls into calc.consumption.parse_tariff format.
+
+    When Karnataka LT-3(a) mode is active, uses the verified KERC energy rate,
+    monthly FPPCA (if verified or user-entered), P&G surcharge, and 9% statutory tax
+    on energy (with full fixed + tax + adjustments stored on the itemized bill).
+    ToD is never applied to Karnataka LT-3(a).
+    """
+    if tariff.get("state_key") == "karnataka" and tariff.get("ka_bill"):
+        kb = tariff["ka_bill"]
+        return {
+            "type": "flat",
+            "rate": float(kb["effective_variable_rate_rs_per_kwh"]),
+            "fixed_charge": float(kb["fixed_charge_rs"]) + (
+                float(kb["fixed_charge_rs"]) * float(kb["electricity_tax_pct"]) / 100.0
+                if kb["tax_base"] != "energy_only"
+                else 0.0
+            ),
+        }
     duty_mult = 1.0 + float(tariff.get("duty_pct", 0.0)) / 100.0
     fixed = float(tariff.get("fixed_charge_rs", 0.0))
     if tariff.get("type") == "Time-of-Day (ToD)":
@@ -432,6 +469,20 @@ def _apply_demo_shop(preset_name: str | None = None) -> None:
 
     st.session_state["business_type"] = preset["business_type"]
     st.session_state["city"] = preset["city"]
+    st.session_state["state_key"] = preset.get("state_key", "karnataka")
+    st.session_state["ka_district"] = preset.get("district", "Bengaluru Urban")
+    st.session_state["sanctioned_load_kw"] = float(preset.get("sanctioned_load_kw", 5.0))
+    st.session_state["billing_month"] = str(preset.get("billing_month", "2026-11"))
+    st.session_state["ka_demand_based"] = bool(preset.get("demand_based_optional", False))
+    st.session_state["ka_rural_rebate"] = bool(preset.get("rural_panchayat_rebate", False))
+    st.session_state["ka_tax_base"] = str(preset.get("tax_base", "energy_and_fixed"))
+    st.session_state["ka_other_adj_rs"] = float(preset.get("other_adjustments_rs", 0.0))
+    st.session_state["ka_use_manual_fppca"] = False
+    st.session_state["ka_manual_fppca_rs"] = float(preset.get("fppca_rs_per_kwh", 0.0))
+    st.session_state["tariff_catalog_choice"] = (
+        "karnataka:flat" if preset.get("state_key") == "karnataka"
+        else f"{preset.get('state_key')}:{preset.get('tariff_mode', 'flat')}"
+    )
     st.session_state["bill_rs"] = float(preset["bill_rs"])
     st.session_state["bill_kwh"] = float(preset["bill_kwh"])
     st.session_state["tariff_type"] = preset["tariff_type"]
@@ -455,13 +506,17 @@ def _apply_reference_tariff() -> None:
     catalog = load_tariffs_catalog()
     choice = st.session_state.get("tariff_catalog_choice", "")
     if not choice or choice == "Custom (manual rates)":
+        st.session_state["state_key"] = "custom"
         return
     state_key, mode = choice.split(":", 1)
+    st.session_state["state_key"] = state_key
     state_cfg = catalog["states"][state_key]
     block = state_cfg[mode]
-    if mode == "flat":
+    if state_key == "karnataka" or mode == "flat":
         st.session_state["tariff_type"] = "Flat"
         st.session_state["flat_rate_rs"] = float(block["energy_charge_inr_per_kwh"])
+        if state_key == "karnataka":
+            st.session_state["duty_pct"] = 9.0
     else:
         st.session_state["tariff_type"] = "Time-of-Day (ToD)"
         st.session_state["normal_rate_rs"] = float(block["off_peak_rate_inr_per_kwh"])
@@ -500,14 +555,44 @@ def get_constants_from_state() -> dict[str, float]:
 
 
 def get_tariff_from_state() -> dict[str, Any]:
-    return {
+    state_key = str(st.session_state.get("state_key", "karnataka"))
+    base = {
+        "state_key": state_key,
         "type": st.session_state.get("tariff_type", "Flat"),
-        "flat_rate_rs": float(st.session_state.get("flat_rate_rs", 7.1)),
-        "normal_rate_rs": float(st.session_state.get("normal_rate_rs", 6.1)),
-        "peak_rate_rs": float(st.session_state.get("peak_rate_rs", 8.35)),
-        "fixed_charge_rs": float(st.session_state.get("fixed_charge_rs", 235.0)),
+        "flat_rate_rs": float(st.session_state.get("flat_rate_rs", 6.80)),
+        "normal_rate_rs": float(st.session_state.get("normal_rate_rs", 6.80)),
+        "peak_rate_rs": float(st.session_state.get("peak_rate_rs", 6.80)),
+        "fixed_charge_rs": float(st.session_state.get("fixed_charge_rs", 1075.0)),
         "duty_pct": float(st.session_state.get("duty_pct", 9.0)),
     }
+    if state_key == "karnataka":
+        district = str(st.session_state.get("ka_district", "Bengaluru Urban"))
+        sanctioned_load = float(st.session_state.get("sanctioned_load_kw", 5.0))
+        billing_month = str(st.session_state.get("billing_month", "2026-11"))
+        units = float(st.session_state.get("bill_kwh", 0.0))
+        use_manual_fppca = bool(st.session_state.get("ka_use_manual_fppca", False))
+        fppca_arg = float(st.session_state.get("ka_manual_fppca_rs", 0.0)) if use_manual_fppca else None
+        ka_bill = calculate_lt3a_bill(
+            district,
+            sanctioned_load_kw=sanctioned_load,
+            units_kwh=units,
+            billing_month=billing_month,
+            fppca_rs_per_kwh=fppca_arg,
+            other_adjustments_rs=float(st.session_state.get("ka_other_adj_rs", 0.0)),
+            rural_panchayat_rebate=bool(st.session_state.get("ka_rural_rebate", False)),
+            demand_based_optional=bool(st.session_state.get("ka_demand_based", False)),
+            tax_base=str(st.session_state.get("ka_tax_base", "energy_and_fixed")),
+        )
+        base.update(
+            {
+                "type": "Flat",
+                "flat_rate_rs": float(ka_bill["energy_rate_rs_per_kwh"]),
+                "fixed_charge_rs": float(ka_bill["fixed_charge_rs"]),
+                "duty_pct": float(ka_bill["electricity_tax_pct"]),
+                "ka_bill": ka_bill,
+            }
+        )
+    return base
 
 
 def inject_mobile_css() -> None:
@@ -610,56 +695,144 @@ def render_setup_tab() -> pd.DataFrame:
         close_hr = st.slider("Shop Closes (Hour)", 1, 24, key="close_hour", format="%d:00")
     shop_open_hrs = (close_hr - open_hr) if close_hr >= open_hr else (24 - open_hr + close_hr)
 
-    # Reference tariffs from data/tariffs.json
+    # Region & Tariff selector: Karnataka ESCOM LT-3(a) verified flow + other states reference
     catalog = load_tariffs_catalog()
-    tariff_options: dict[str, str] = {"Custom (manual rates)": "Custom (manual rates)"}
-    for state_key, state_data in catalog.get("states", {}).items():
-        s_name = state_data.get("state_name", state_key)
-        util = state_data.get("utility", "")
-        if "flat" in state_data:
-            tariff_options[f"{state_key}:flat"] = f"{s_name} — {util} (Flat, approx.)"
-        if "tod" in state_data:
-            tariff_options[f"{state_key}:tod"] = f"{s_name} — {util} (ToD, approx.)"
+    tariff_options: dict[str, str] = {
+        "karnataka:flat": "Karnataka — BESCOM / MESCOM / CESC / HESCOM / GESCOM (LT-3(a) Verified)",
+        "maharashtra:flat": "Maharashtra — MSEDCL (Flat, approx.)",
+        "maharashtra:tod": "Maharashtra — MSEDCL (ToD, approx.)",
+        "tamil_nadu:flat": "Tamil Nadu — TANGEDCO (Flat, approx.)",
+        "tamil_nadu:tod": "Tamil Nadu — TANGEDCO (ToD, approx.)",
+        "Custom (manual rates)": "Custom (manual rates)",
+    }
 
     t_col1, t_col2 = st.columns([2, 1])
     with t_col1:
         st.selectbox(
-            "Reference state tariff (data/tariffs.json — approximate)",
+            "Electricity Board / Tariff Profile",
             options=list(tariff_options.keys()),
             format_func=lambda k: tariff_options[k],
             key="tariff_catalog_choice",
         )
     with t_col2:
-        st.button("Apply tariff preset", on_click=_apply_reference_tariff, **_stretch_kwargs(st.button))
+        st.button("Apply tariff profile", on_click=_apply_reference_tariff, **_stretch_kwargs(st.button))
 
-    selected_ref = st.session_state.get("tariff_catalog_choice", "")
-    if ":" in selected_ref:
-        st_key, _ = selected_ref.split(":", 1)
-        st_info = catalog["states"].get(st_key, {})
-        st.caption(
-            f"Approximate reference tariff ({st_info.get('tariff_category', '')}). "
-            f"{st_info.get('statutory_levies_note', '')}"
+    if st.session_state.get("tariff_catalog_choice", "").startswith("karnataka:") or st.session_state.get("state_key") == "karnataka":
+        st.session_state["state_key"] = "karnataka"
+        districts = list_karnataka_districts()
+        cur_dist = st.session_state.get("ka_district", "Bengaluru Urban")
+        if cur_dist not in districts:
+            st.session_state["ka_district"] = "Bengaluru Urban"
+
+        k1, k2, k3 = st.columns(3)
+        with k1:
+            sel_dist = st.selectbox("Karnataka District", options=districts, key="ka_district")
+            resolved_escom = resolve_escom_for_district(sel_dist)
+            st.text_input(
+                "Assigned ESCOM",
+                value=f"{resolved_escom['escom']} (LT-3(a) Commercial)",
+                disabled=True,
+                key=f"ka_escom_badge_{resolved_escom['escom']}",
+            )
+        with k2:
+            st.number_input(
+                "Sanctioned Load (kW)",
+                min_value=1.0,
+                max_value=149.0,
+                step=0.5,
+                format="%.2f",
+                key="sanctioned_load_kw",
+            )
+            month_opts = [
+                "2026-12", "2026-11", "2026-10", "2026-09", "2026-08",
+                "2026-07", "2026-06", "2026-05", "2026-04",
+                "2026-03", "2026-02", "2026-01", "2025-12",
+                "2027-01", "2027-02", "2027-03",
+            ]
+            st.selectbox("Billing Month", options=month_opts, key="billing_month")
+        with k3:
+            ka_data = load_karnataka_tariff_data()
+            cur_month = str(st.session_state.get("billing_month", "2026-11"))
+            cur_escom = resolved_escom["escom"]
+            verified_fppca = ka_data["escoms"][cur_escom].get("fppca_monthly_inr_per_kwh", {}).get(cur_month)
+            if verified_fppca:
+                default_fppca = float(verified_fppca["rate_inr_per_kwh"])
+                fppca_label = f"FPPCA verified: ₹{default_fppca:+.2f}/kWh"
+            else:
+                default_fppca = 0.0
+                fppca_label = f"FPPCA unverified for {cur_escom} {cur_month} (defaults ₹0.00)"
+            st.checkbox("Override FPPCA from paper bill", key="ka_use_manual_fppca")
+            if st.session_state.get("ka_use_manual_fppca"):
+                st.number_input(
+                    "Bill FPPCA (₹/kWh, can be negative)",
+                    min_value=-5.0,
+                    max_value=5.0,
+                    step=0.05,
+                    format="%.2f",
+                    key="ka_manual_fppca_rs",
+                )
+            else:
+                st.caption(fppca_label)
+
+        with st.expander("Advanced Karnataka LT-3(a) options (Tax base, Rural rebate, Adjustments)"):
+            ak1, ak2, ak3 = st.columns(3)
+            with ak1:
+                st.checkbox("Village Panchayat (non-UDA) -₹0.20/kWh rebate", key="ka_rural_rebate")
+                st.checkbox("Optional Demand-Based (>5 kW, ₹235/kW)", key="ka_demand_based")
+            with ak2:
+                st.selectbox(
+                    "Electricity Tax (9%) Base",
+                    options=["energy_and_fixed", "all_current_charges", "energy_only"],
+                    format_func=lambda v: {
+                        "energy_and_fixed": "Energy + Fixed (GoK standard, 9%)",
+                        "all_current_charges": "All Current Charges incl. FPPCA & P&G (9%)",
+                        "energy_only": "Energy Charges Only (9%)",
+                    }[v],
+                    key="ka_tax_base",
+                )
+            with ak3:
+                st.number_input(
+                    "Other Adjustments / Arrears (₹)",
+                    min_value=-10000.0,
+                    max_value=25000.0,
+                    step=10.0,
+                    format="%.2f",
+                    key="ka_other_adj_rs",
+                )
+
+        fy_now = billing_fy_for_month(cur_month)
+        fy_rates = ka_data["lt3a_by_fy"][fy_now]
+        fixed_r = (
+            fy_rates["demand_based_fixed_charge_inr_per_kw"]
+            if (st.session_state.get("ka_demand_based") and float(st.session_state.get("sanctioned_load_kw", 5.0)) > 5.0)
+            else fy_rates["fixed_charge_inr_per_kw"]
         )
-
-    st.radio("Electricity Tariff Structure", options=["Flat", "Time-of-Day (ToD)"], horizontal=True, key="tariff_type")
-    if st.session_state["tariff_type"] == "Flat":
-        t1, t2, t3 = st.columns(3)
-        with t1:
-            st.number_input("Energy Rate (₹/kWh)", min_value=0.0, max_value=30.0, step=0.25, key="flat_rate_rs")
-        with t2:
-            st.number_input("Fixed Charge (₹/mo)", min_value=0.0, max_value=10000.0, step=50.0, key="fixed_charge_rs")
-        with t3:
-            st.number_input("Electricity Duty (%)", min_value=0.0, max_value=30.0, step=0.5, key="duty_pct")
+        st.info(
+            f"**{cur_escom} LT-3(a) ({fy_now}):** Energy ₹{fy_rates['energy_charge_inr_per_kwh']:.2f}/kWh + "
+            f"Fixed ₹{fixed_r:.0f}/kW + P&G ₹{fy_rates['pg_surcharge_inr_per_kwh']:.2f}/kWh + "
+            f"9% Electricity Tax. **No ToD on LT-3(a)** (KERC TO-2025 Sec 26) · **No Gruha Jyothi for shops** · "
+            f"FY25 APR True-up reference: {resolved_escom['apr_fy25_trueup_paise_per_kwh']:+.0f} p/kWh."
+        )
     else:
-        t1, t2, t3, t4 = st.columns(4)
-        with t1:
-            st.number_input("Normal Rate (₹/kWh)", min_value=0.0, max_value=30.0, step=0.25, key="normal_rate_rs")
-        with t2:
-            st.number_input("Peak ToD Rate (₹/kWh)", min_value=0.0, max_value=35.0, step=0.25, key="peak_rate_rs")
-        with t3:
-            st.number_input("Fixed Charge (₹/mo)", min_value=0.0, max_value=10000.0, step=50.0, key="fixed_charge_rs")
-        with t4:
-            st.number_input("Duty / Tax (%)", min_value=0.0, max_value=30.0, step=0.5, key="duty_pct")
+        st.radio("Electricity Tariff Structure", options=["Flat", "Time-of-Day (ToD)"], horizontal=True, key="tariff_type")
+        if st.session_state["tariff_type"] == "Flat":
+            t1, t2, t3 = st.columns(3)
+            with t1:
+                st.number_input("Energy Rate (₹/kWh)", min_value=0.0, max_value=30.0, step=0.25, key="flat_rate_rs")
+            with t2:
+                st.number_input("Fixed Charge (₹/mo)", min_value=0.0, max_value=10000.0, step=50.0, key="fixed_charge_rs")
+            with t3:
+                st.number_input("Electricity Duty (%)", min_value=0.0, max_value=30.0, step=0.5, key="duty_pct")
+        else:
+            t1, t2, t3, t4 = st.columns(4)
+            with t1:
+                st.number_input("Normal Rate (₹/kWh)", min_value=0.0, max_value=30.0, step=0.25, key="normal_rate_rs")
+            with t2:
+                st.number_input("Peak ToD Rate (₹/kWh)", min_value=0.0, max_value=35.0, step=0.25, key="peak_rate_rs")
+            with t3:
+                st.number_input("Fixed Charge (₹/mo)", min_value=0.0, max_value=10000.0, step=50.0, key="fixed_charge_rs")
+            with t4:
+                st.number_input("Duty / Tax (%)", min_value=0.0, max_value=30.0, step=0.5, key="duty_pct")
 
     st.markdown("---")
     hdr_col, clr_col = st.columns([3, 1])
@@ -722,8 +895,9 @@ def render_money_tab(
     cal_cost_result: dict[str, Any],
     cal_result: dict[str, Any],
     actual_bill_rs: float,
+    ka_bill: dict[str, Any] | None = None,
 ) -> None:
-    """Page 2: Where your money goes (consistent uncalibrated estimate vs actual bill)."""
+    """Page 2: Where your money goes (itemized Karnataka ESCOM bill + appliance estimate)."""
     st.subheader("2. Where Your Money Goes")
     chart_df = _to_chart_df(cal_cost_result["breakdown"])
     est_kwh = float(cal_result.get("estimated_kwh", 0.0))
@@ -741,6 +915,37 @@ def render_money_tab(
     k2.metric("Appliance Estimate", charts.format_inr(est_rs), f"{est_kwh:.0f} kWh")
     gap_label = f"+{gap_kwh:.0f} kWh" if gap_kwh > 0 else f"{gap_kwh:.0f} kWh"
     k3.metric("Bill vs Estimate Gap", gap_label, f"{gap_pct:+.1f}%", delta_color="inverse")
+
+    if ka_bill is not None:
+        st.markdown(f"#### Itemized {ka_bill['escom']} LT-3(a) Bill Breakdown ({ka_bill['billing_month']}, {ka_bill['financial_year']})")
+        if ka_bill.get("unverified_items"):
+            st.warning(
+                "Unverified component(s): "
+                + ", ".join(ka_bill["unverified_items"])
+                + ". Defaults to ₹0.00 until you enter the exact monthly rate from your bill."
+            )
+        bill_rows = [
+            {
+                "Line Item": item["label"],
+                "Rate / Basis": item["rate_display"],
+                "Amount (₹)": item["amount_rs"],
+                "Status": item["verification_status"].upper(),
+                "Formula": item["formula"],
+            }
+            for item in ka_bill["line_items"]
+        ]
+        _render_dataframe(pd.DataFrame(bill_rows))
+        if actual_bill_rs > 0:
+            repro = evaluate_bill_reproduction(actual_bill_rs, ka_bill["total_bill_rs"])
+            b1, b2, b3 = st.columns(3)
+            b1.metric("Calculated Utility Bill", charts.format_inr(ka_bill["total_bill_rs"]))
+            b2.metric("Difference vs Actual Bill", f"₹{repro['diff_rs']:+.2f}")
+            b3.metric(
+                "Bill Match Accuracy",
+                f"{repro['diff_pct']:.2f}%",
+                "Within 2% target" if repro["within_tolerance"] else "Check FPPCA / tax base",
+            )
+            st.caption(f"Formula: `{ka_bill['formula']}`")
 
     c_opt1, c_opt2 = st.columns(2)
     with c_opt1:
@@ -944,7 +1149,15 @@ def render_solar_tab(
     st.subheader("5. Solar & Battery Advisor")
     roof_sqm = float(roof_area_sqft) * 0.092903
     usable_sqm = max(0.0, roof_sqm * float(constants["roof_usable_factor"]))
-    lat, lon = CITY_COORDS.get(city, (12.9716, 77.5946))
+    ka_bill = tariff.get("ka_bill")
+    if ka_bill:
+        lat, lon = float(ka_bill["lat"]), float(ka_bill["lon"])
+        sanctioned_cap = min(float(ka_bill["sanctioned_load_kw"]), 1000.0)
+        display_loc = f"{ka_bill['district']} ({ka_bill['escom']})"
+    else:
+        lat, lon = CITY_COORDS.get(city, (12.9716, 77.5946))
+        sanctioned_cap = None
+        display_loc = city
 
     solar_yield = get_solar_yield(lat, lon, timeout_s=4.0)
     yield_day = float(solar_yield["yield_kwh_per_kwp_day"])
@@ -957,13 +1170,27 @@ def render_solar_tab(
         area_per_kw_m2=float(constants["roof_sqm_per_kwp"]),
         daily_yield_kwh_per_kwp=yield_day,
         days_per_month=float(constants["days_per_month"]),
+        max_kwp_limit=sanctioned_cap,
     )
-    max_kwp = float(sizing["roof_cap_kwp"])
+    cap_candidates = [float(sizing["roof_cap_kwp"])]
+    if sanctioned_cap is not None:
+        cap_candidates.append(sanctioned_cap)
+    max_kwp = min(cap_candidates)
 
     y1, y2, y3 = st.columns(3)
-    y1.metric(f"{city} Solar Yield ({solar_yield['source']})", f"{yield_day:.2f} kWh/kWp/d")
+    y1.metric(f"{display_loc} Solar Yield ({solar_yield['source']})", f"{yield_day:.2f} kWh/kWp/d")
     y2.metric("Usable Roof Area", f"{usable_sqm:.1f} m²")
-    y3.metric("Max Roof Capacity", f"{max_kwp:.2f} kWp")
+    y3.metric(
+        "Max Allowed Solar Capacity",
+        f"{max_kwp:.2f} kWp",
+        f"Capped by {sizing['limiting_factor'].replace('_', ' ')}" if ka_bill else None,
+    )
+    if ka_bill:
+        st.info(
+            f"**KERC DSPV Rules (effective 25.08.2026):** Commercial LT-3(a) shops can net-meter 1 kW up to "
+            f"sanctioned load (**{sanctioned_cap:.2f} kW**). Surplus monthly exports settle at **₹3.11/kWh** (DCR) / "
+            f"₹2.34/kWh (Non-DCR). **No Gruha Jyothi or PM Surya Ghar residential subsidy for shops.**"
+        )
 
     slider_max = max(1.0, max_kwp)
     default_kwp = max(0.5, min(slider_max, float(sizing["recommended_kwp"]) or 1.0))
@@ -980,6 +1207,10 @@ def render_solar_tab(
     eng_t = _to_engine_tariff(tariff)
     base_rate = float(eng_t.get("rate", eng_t.get("off_peak_rate", 8.0)))
     eff_tariff_rs = (actual_bill_rs / actual_kwh) if (actual_bill_rs > 0 and actual_kwh > 0) else base_rate
+    if ka_bill:
+        export_tariff_val = float(ka_bill["dspv_rules"]["export_tariff_dcr_inr_per_kwh"])
+    else:
+        export_tariff_val = eff_tariff_rs * float(constants["net_metering_credit_ratio"])
 
     solar_eval = evaluate_solar(
         monthly_kwh=baseline_kwh,
@@ -995,7 +1226,7 @@ def render_solar_tab(
         co2_factor_kg_per_kwh=float(constants["grid_co2_kg_per_kwh"]),
         lifetime_years=15,
         battery_efficiency=float(constants["battery_roundtrip_eff"]),
-        export_tariff_inr_per_kwh=eff_tariff_rs * float(constants["net_metering_credit_ratio"]),
+        export_tariff_inr_per_kwh=export_tariff_val,
         tariff_escalation_rate=float(constants["tariff_escalation_pct"]) / 100.0,
         annual_om_cost_pct=float(constants["solar_om_pct"]) / 100.0,
     )
@@ -1088,12 +1319,38 @@ def render_assumptions_tab(
         language="text",
     )
 
+    ka_bill = tariff.get("ka_bill")
+    tariff_snap = (
+        f"{ka_bill['escom']} LT-3(a) ({ka_bill['financial_year']}, Flat)"
+        if ka_bill
+        else str(tariff.get("type"))
+    )
     st.markdown(
         f"**Snapshot:** Estimated `{cal_result.get('estimated_kwh', 0.0):.1f} kWh` vs "
         f"Billed `{cal_result.get('actual_kwh', 0.0):.1f} kWh` · "
-        f"Tariff `{tariff.get('type')}` · "
+        f"Tariff `{tariff_snap}` · "
         f"Solar Yield `{solar_yield.get('yield_kwh_per_kwp_day', 4.5):.2f} kWh/kWp/day` (`{solar_yield.get('source', 'fallback')}`)"
     )
+
+    if ka_bill:
+        ka_data = load_karnataka_tariff_data()
+        ev = ka_data.get("evidence_notes", {})
+        with st.expander("Verified Karnataka KERC / ESCOM Orders & Sources", expanded=True):
+            st.markdown(f"- **FY2025-26 vs FY2026-27 Rate Evidence:** {ev.get('fy2026_27_rate_conflict_resolution', '')}")
+            st.markdown(f"- **ToD applicability on LT-3(a):** {ev.get('tod_lt3a_rule', '')}")
+            st.markdown(f"- **Gruha Jyothi & Shop Subsidies:** {ev.get('gruha_jyothi_rule', '')}")
+            src_list = ka_data.get("sources", [])
+            if src_list:
+                st.caption("Primary Official Orders & Regulations (last checked " + str(ka_data.get("last_checked_date", "")) + "):")
+                for src in src_list[:8]:
+                    if isinstance(src, dict):
+                        title = src.get("title", "Official Order")
+                        url = src.get("url", "")
+                        eff = src.get("effective_date", "")
+                        chk = src.get("last_checked_date", "")
+                        st.markdown(f"- [{title}]({url}) *(effective {eff}, checked {chk})*")
+                    else:
+                        st.markdown(f"- {src}")
 
     hdr, rst = st.columns([3, 1])
     with hdr:
@@ -1211,6 +1468,7 @@ def main() -> None:
             cal_cost_result=cal_cost_res,
             cal_result=cal_res,
             actual_bill_rs=actual_bill_rs,
+            ka_bill=tariff.get("ka_bill"),
         )
 
     with tabs[2]:

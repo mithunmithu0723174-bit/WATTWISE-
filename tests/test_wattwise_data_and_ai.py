@@ -103,25 +103,34 @@ class TestTariffsJson(unittest.TestCase):
         self.assertEqual(set(states.keys()), {"maharashtra", "karnataka", "tamil_nadu"})
 
         for state_key, state in states.items():
-            self.assertTrue(state["is_approximate"], state_key)
             self.assertGreaterEqual(len(state["sources"]), 2, state_key)
             for src in state["sources"]:
                 self.assertTrue(src["title"].strip())
                 self.assertTrue(src["url"].startswith("https://"), src["url"])
 
             flat = state["flat"]
-            self.assertTrue(flat["is_approximate"], state_key)
             self.assertGreater(flat["energy_charge_inr_per_kwh"], 0)
             self.assertGreater(flat["fixed_charge_inr"], 0)
 
-            tod = state["tod"]
-            self.assertTrue(tod["is_approximate"], state_key)
-            self.assertGreater(tod["base_energy_inr_per_kwh"], 0)
-            self.assertGreater(tod["fixed_charge_inr"], 0)
-            self.assertGreater(len(tod["peak_hours"]), 0)
-            self.assertGreater(len(tod["off_peak_hours"]), 0)
-            total_slot_hours = sum(slot["hours"] for slot in tod["slots"])
-            self.assertEqual(total_slot_hours, 24, state_key)
+            if state_key == "karnataka":
+                # Verified KERC LT-3(a): ToD does NOT apply to LT-3(a) commercial shops
+                self.assertFalse(state["is_approximate"])
+                self.assertFalse(flat["is_approximate"])
+                self.assertFalse(state["tod_applicable"])
+                self.assertFalse(state["gruha_jyothi_applicable_to_shops"])
+                self.assertIn("lt3a_by_fy", state)
+                self.assertEqual(set(state["escoms"].keys()), {"BESCOM", "MESCOM", "CESC", "HESCOM", "GESCOM"})
+            else:
+                self.assertTrue(state["is_approximate"], state_key)
+                self.assertTrue(flat["is_approximate"], state_key)
+                tod = state["tod"]
+                self.assertTrue(tod["is_approximate"], state_key)
+                self.assertGreater(tod["base_energy_inr_per_kwh"], 0)
+                self.assertGreater(tod["fixed_charge_inr"], 0)
+                self.assertGreater(len(tod["peak_hours"]), 0)
+                self.assertGreater(len(tod["off_peak_hours"]), 0)
+                total_slot_hours = sum(slot["hours"] for slot in tod["slots"])
+                self.assertEqual(total_slot_hours, 24, state_key)
 
 
 class TestExplainModule(unittest.TestCase):

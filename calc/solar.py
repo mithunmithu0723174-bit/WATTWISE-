@@ -481,13 +481,15 @@ def size_system(
     include_battery: bool = False,
     net_metering: bool = False,
     panel_wattage_w: float = DEFAULT_PANEL_WATTAGE_W,
+    max_kwp_limit: float | None = None,
 ) -> dict[str, Any]:
-    """Recommend rooftop solar capacity (kWp), capped by roof space and shop load.
+    """Recommend rooftop solar capacity (kWp), capped by roof space, shop load, and regulatory limit.
 
     Without battery storage or net metering, sizing targets the shop's daytime
     consumption (``monthly_kwh * daytime_share``) so generated solar is directly
     self-consumed. When ``include_battery`` or ``net_metering`` is True, load
-    sizing considers 100% of ``monthly_kwh``.
+    sizing considers 100% of ``monthly_kwh``. When ``max_kwp_limit`` is set
+    (e.g. KERC DSPV Regulations 2026 sanctioned load cap), sizing never exceeds it.
     """
     monthly_f = _require_non_negative(monthly_kwh, "monthly_kwh")
     roof_f = _require_non_negative(roof_area_m2, "roof_area_m2")
@@ -496,6 +498,11 @@ def size_system(
     yield_f = _require_positive(daily_yield_kwh_per_kwp, "daily_yield_kwh_per_kwp")
     days_f = _require_positive(days_per_month, "days_per_month")
     panel_w_f = _require_positive(panel_wattage_w, "panel_wattage_w")
+    sanctioned_cap_f = (
+        _require_non_negative(max_kwp_limit, "max_kwp_limit")
+        if max_kwp_limit is not None
+        else None
+    )
 
     roof_cap_kwp = roof_f / area_per_kw_f
     monthly_gen_per_kwp = yield_f * days_f
@@ -504,12 +511,20 @@ def size_system(
     load_cap_kwp = target_monthly_kwh / monthly_gen_per_kwp
     full_load_cap_kwp = monthly_f / monthly_gen_per_kwp
 
-    raw_recommended = min(roof_cap_kwp, load_cap_kwp)
+    caps = [roof_cap_kwp, load_cap_kwp]
+    batt_caps = [roof_cap_kwp, full_load_cap_kwp]
+    if sanctioned_cap_f is not None:
+        caps.append(sanctioned_cap_f)
+        batt_caps.append(sanctioned_cap_f)
+
+    raw_recommended = min(caps)
     recommended_kwp = round(raw_recommended, 2)
-    recommended_with_battery_kwp = round(min(roof_cap_kwp, full_load_cap_kwp), 2)
+    recommended_with_battery_kwp = round(min(batt_caps), 2)
 
     if recommended_kwp == 0.0:
         limiting_factor = "zero_input"
+    elif sanctioned_cap_f is not None and math.isclose(raw_recommended, sanctioned_cap_f, rel_tol=1e-6, abs_tol=1e-6):
+        limiting_factor = "sanctioned_load"
     elif math.isclose(roof_cap_kwp, load_cap_kwp, rel_tol=1e-6, abs_tol=1e-6):
         limiting_factor = "both"
     elif roof_cap_kwp < load_cap_kwp:
@@ -525,11 +540,12 @@ def size_system(
     else:
         share_note = f"{daytime_f * 100:.0f}% daytime share"
 
+    cap_clause = f", Sanctioned Cap {sanctioned_cap_f:.2f} kWp" if sanctioned_cap_f is not None else ""
     formula = (
-        f"Recommended kWp = min(Roof Cap, Load Cap) = "
+        f"Recommended kWp = min(Roof Cap, Load Cap{', Regulatory Cap' if sanctioned_cap_f is not None else ''}) = "
         f"min({roof_f:.1f} m² / {area_per_kw_f:.1f} m²/kW = {roof_cap_kwp:.2f} kWp, "
         f"({monthly_f:.1f} kWh/mo * {effective_share:.2f} [{share_note}]) / "
-        f"({yield_f:.2f} kWh/kWp/d * {days_f:.0f} d) = {load_cap_kwp:.2f} kWp) "
+        f"({yield_f:.2f} kWh/kWp/d * {days_f:.0f} d) = {load_cap_kwp:.2f} kWp{cap_clause}) "
         f"= {recommended_kwp:.2f} kWp (capped by {limiting_factor})"
     )
 
@@ -539,6 +555,7 @@ def size_system(
         "roof_cap_kwp": float(round(roof_cap_kwp, 2)),
         "load_cap_kwp": float(round(load_cap_kwp, 2)),
         "full_load_cap_kwp": float(round(full_load_cap_kwp, 2)),
+        "max_kwp_limit": float(round(sanctioned_cap_f, 2)) if sanctioned_cap_f is not None else None,
         "limiting_factor": limiting_factor,
         "estimated_monthly_generation_kwh": float(est_monthly_gen_kwh),
         "estimated_panels_count": est_panels,
@@ -552,6 +569,7 @@ def size_system(
             "include_battery": bool(include_battery),
             "net_metering": bool(net_metering),
             "panel_wattage_w": float(panel_w_f),
+            "max_kwp_limit": float(sanctioned_cap_f) if sanctioned_cap_f is not None else None,
         },
         "formula": formula,
     }

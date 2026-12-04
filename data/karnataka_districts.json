@@ -1,0 +1,140 @@
+{
+  "metadata": {
+    "state": "Karnataka",
+    "total_districts": 31,
+    "last_checked_date": "2026-12-04",
+    "sources": [
+      {
+        "escom": "BESCOM",
+        "title": "BESCOM District Jurisdiction (8 districts)",
+        "url": "https://bescom.karnataka.gov.in/"
+      },
+      {
+        "escom": "MESCOM",
+        "title": "MESCOM District Jurisdiction (4 districts)",
+        "url": "https://mescom.karnataka.gov.in/"
+      },
+      {
+        "escom": "CESC",
+        "title": "CESC Mysuru District Jurisdiction (5 districts)",
+        "url": "https://cescmysore.karnataka.gov.in/"
+      },
+      {
+        "escom": "HESCOM",
+        "title": "HESCOM District Jurisdiction (7 districts)",
+        "url": "https://hescom.karnataka.gov.in/"
+      },
+      {
+        "escom": "GESCOM",
+        "title": "GESCOM District Jurisdiction (7 districts)",
+        "url": "https://gescom.karnataka.gov.in/"
+      }
+    ]
+  },
+  "escoms": {
+    "BESCOM": {
+      "name": "Bangalore Electricity Supply Company Limited",
+      "short_name": "BESCOM",
+      "hq": "Bengaluru",
+      "website": "https://bescom.karnataka.gov.in",
+      "districts": [
+        "Bengaluru Urban",
+        "Bengaluru Rural",
+        "Ramanagara",
+        "Kolar",
+        "Chikkaballapura",
+        "Tumakuru",
+        "Chitradurga",
+        "Davanagere"
+      ]
+    },
+    "MESCOM": {
+      "name": "Mangalore Electricity Supply Company Limited",
+      "short_name": "MESCOM",
+      "hq": "Mangaluru",
+      "website": "https://mescom.karnataka.gov.in",
+      "districts": [
+        "Dakshina Kannada",
+        "Udupi",
+        "Shivamogga",
+        "Chikkamagaluru"
+      ]
+    },
+    "CESC": {
+      "name": "Chamundeshwari Electricity Supply Corporation Limited",
+      "short_name": "CESC",
+      "hq": "Mysuru",
+      "website": "https://cescmysore.karnataka.gov.in",
+      "districts": [
+        "Mysuru",
+        "Mandya",
+        "Hassan",
+        "Chamarajanagara",
+        "Kodagu"
+      ]
+    },
+    "HESCOM": {
+      "name": "Hubli Electricity Supply Company Limited",
+      "short_name": "HESCOM",
+      "hq": "Hubballi",
+      "website": "https://hescom.karnataka.gov.in",
+      "districts": [
+        "Dharwad",
+        "Belagavi",
+        "Vijayapura",
+        "Bagalkote",
+        "Gadag",
+        "Haveri",
+        "Uttara Kannada"
+      ]
+    },
+    "GESCOM": {
+      "name": "Gulbarga Electricity Supply Company Limited",
+      "short_name": "GESCOM",
+      "hq": "Kalaburagi",
+      "website": "https://gescom.karnataka.gov.in",
+      "districts": [
+        "Kalaburagi",
+        "Bidar",
+        "Raichur",
+        "Koppal",
+        "Yadgir",
+        "Ballari",
+        "Vijayanagara"
+      ]
+    }
+  },
+  "districts": [
+    {"district": "Bagalkote", "escom": "HESCOM", "lat": 16.185, "lon": 75.696, "aliases": ["Bagalkot"]},
+    {"district": "Ballari", "escom": "GESCOM", "lat": 15.1394, "lon": 76.9214, "aliases": ["Bellary"]},
+    {"district": "Belagavi", "escom": "HESCOM", "lat": 15.8497, "lon": 74.4977, "aliases": ["Belgaum"]},
+    {"district": "Bengaluru Rural", "escom": "BESCOM", "lat": 13.2846, "lon": 77.5416, "aliases": ["Bangalore Rural"]},
+    {"district": "Bengaluru Urban", "escom": "BESCOM", "lat": 12.9716, "lon": 77.5946, "aliases": ["Bengaluru", "Bangalore", "Bangalore Urban"]},
+    {"district": "Bidar", "escom": "GESCOM", "lat": 17.9104, "lon": 77.5199, "aliases": []},
+    {"district": "Chamarajanagara", "escom": "CESC", "lat": 11.9261, "lon": 76.9437, "aliases": ["Chamarajanagar", "Chamrajnagar"]},
+    {"district": "Chikkaballapura", "escom": "BESCOM", "lat": 13.4355, "lon": 77.7315, "aliases": ["Chikkaballapur", "Chikballapur"]},
+    {"district": "Chikkamagaluru", "escom": "MESCOM", "lat": 13.3161, "lon": 75.772, "aliases": ["Chikmagalur", "Chikkamagalur"]},
+    {"district": "Chitradurga", "escom": "BESCOM", "lat": 14.2251, "lon": 76.398, "aliases": []},
+    {"district": "Dakshina Kannada", "escom": "MESCOM", "lat": 12.9141, "lon": 74.856, "aliases": ["Mangaluru", "Mangalore"]},
+    {"district": "Davanagere", "escom": "BESCOM", "lat": 14.4644, "lon": 75.9218, "aliases": ["Davangere"]},
+    {"district": "Dharwad", "escom": "HESCOM", "lat": 15.4589, "lon": 75.0078, "aliases": ["Hubballi", "Hubli", "Hubballi-Dharwad"]},
+    {"district": "Gadag", "escom": "HESCOM", "lat": 15.4298, "lon": 75.6297, "aliases": []},
+    {"district": "Hassan", "escom": "CESC", "lat": 13.0033, "lon": 76.1004, "aliases": []},
+    {"district": "Haveri", "escom": "HESCOM", "lat": 14.7951, "lon": 75.3991, "aliases": []},
+    {"district": "Kalaburagi", "escom": "GESCOM", "lat": 17.3297, "lon": 76.8343, "aliases": ["Gulbarga"]},
+    {"district": "Kodagu", "escom": "CESC", "lat": 12.3375, "lon": 75.8069, "aliases": ["Coorg", "Madikeri"]},
+    {"district": "Kolar", "escom": "BESCOM", "lat": 13.1367, "lon": 78.1292, "aliases": []},
+    {"district": "Koppal", "escom": "GESCOM", "lat": 15.3452, "lon": 76.1548, "aliases": []},
+    {"district": "Mandya", "escom": "CESC", "lat": 12.5218, "lon": 76.8951, "aliases": []},
+    {"district": "Mysuru", "escom": "CESC", "lat": 12.2958, "lon": 76.6394, "aliases": ["Mysore"]},
+    {"district": "Raichur", "escom": "GESCOM", "lat": 16.2076, "lon": 77.3463, "aliases": []},
+    {"district": "Ramanagara", "escom": "BESCOM", "lat": 12.7209, "lon": 77.2799, "aliases": ["Ramanagar"]},
+    {"district": "Shivamogga", "escom": "MESCOM", "lat": 13.9299, "lon": 75.5681, "aliases": ["Shimoga"]},
+    {"district": "Tumakuru", "escom": "BESCOM", "lat": 13.3379, "lon": 77.1173, "aliases": ["Tumkur"]},
+    {"district": "Udupi", "escom": "MESCOM", "lat": 13.3409, "lon": 74.7421, "aliases": ["Manipal"]},
+    {"district": "Uttara Kannada", "escom": "HESCOM", "lat": 14.8185, "lon": 74.1416, "aliases": ["Karwar", "Sirsi"]},
+    {"district": "Vijayanagara", "escom": "GESCOM", "lat": 15.2689, "lon": 76.3909, "aliases": ["Hospet", "Hosapete"]},
+    {"district": "Vijayapura", "escom": "HESCOM", "lat": 16.8302, "lon": 75.71, "aliases": ["Bijapur"]},
+    {"district": "Yadgir", "escom": "GESCOM", "lat": 16.77, "lon": 77.1376, "aliases": ["Yadagiri"]}
+  ]
+}
