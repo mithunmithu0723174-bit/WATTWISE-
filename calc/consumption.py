@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import math
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 REQUIRED_COLUMNS: tuple[str, ...] = (
@@ -24,8 +25,8 @@ REQUIRED_COLUMNS: tuple[str, ...] = (
 )
 
 DEFAULT_DAYS_PER_MONTH: float = 30.0
-_FALSE_STRINGS: frozenset[str] = frozenset({"false", "0", "no", "n", "off", ""})
-_TRUE_STRINGS: frozenset[str] = frozenset({"true", "1", "yes", "y", "on"})
+_FALSE_STRINGS: frozenset[str] = frozenset({"false", "no", "n", "off", ""})
+_TRUE_STRINGS: frozenset[str] = frozenset({"true", "yes", "y", "on"})
 
 
 @dataclass(frozen=True)
@@ -50,21 +51,46 @@ def extract_dataframe(df_or_result: pd.DataFrame | Mapping[str, Any]) -> pd.Data
     )
 
 
-def _coerce_bool(value: Any) -> bool:
-    """Convert common boolean/string/numeric cell values safely to bool."""
-    if isinstance(value, bool):
-        return value
-    if pd.isna(value):
-        return False
+def _is_bool_like(value: Any) -> bool:
+    return isinstance(value, (bool, np.bool_))
+
+
+def _parse_after_hours(value: Any, hours_per_day: float) -> tuple[float, bool]:
+    """Parse numeric after-hours duration (0..hours_per_day) with legacy bool support.
+
+    Returns ``(after_hours_float, is_legacy_bool_true)``.
+    """
+    if _is_bool_like(value):
+        return (hours_per_day, True) if bool(value) else (0.0, False)
+    if value is None or pd.isna(value):
+        return (0.0, False)
     if isinstance(value, (int, float)):
-        return bool(value)
+        num = float(value)
+        if not math.isfinite(num):
+            raise ValueError(f"Invalid numeric value for 'after_hours': {value!r}")
+        if num < 0.0:
+            raise ValueError("Column 'after_hours' cannot contain negative values.")
+        if num > hours_per_day:
+            raise ValueError("Column 'after_hours' cannot exceed 'hours_per_day'.")
+        return (num, False)
     if isinstance(value, str):
         normalized = value.strip().lower()
-        if normalized in _TRUE_STRINGS:
-            return True
         if normalized in _FALSE_STRINGS:
-            return False
-    raise ValueError(f"Invalid boolean value for 'after_hours': {value!r}")
+            return (0.0, False)
+        if normalized in _TRUE_STRINGS:
+            return (hours_per_day, True)
+        try:
+            num = float(normalized)
+        except ValueError as exc:
+            raise ValueError(f"Invalid value for 'after_hours': {value!r}") from exc
+        if not math.isfinite(num):
+            raise ValueError(f"Invalid numeric value for 'after_hours': {value!r}")
+        if num < 0.0:
+            raise ValueError("Column 'after_hours' cannot contain negative values.")
+        if num > hours_per_day:
+            raise ValueError("Column 'after_hours' cannot exceed 'hours_per_day'.")
+        return (num, False)
+    raise ValueError(f"Invalid value for 'after_hours': {value!r}")
 
 
 def _validate_positive_days(days_per_month: float) -> float:
@@ -98,9 +124,8 @@ def validate_appliance_df(df: pd.DataFrame | Mapping[str, Any]) -> pd.DataFrame:
 
     if clean_df.empty:
         # Ensure consistent column dtypes even for an empty table.
-        for col in ("watts", "qty", "hours_per_day", "peak_hours"):
+        for col in ("watts", "qty", "hours_per_day", "peak_hours", "after_hours"):
             clean_df[col] = pd.Series(dtype=float)
-        clean_df["after_hours"] = pd.Series(dtype=bool)
         clean_df["name"] = pd.Series(dtype=str)
         clean_df["category"] = pd.Series(dtype=str)
         return clean_df
@@ -118,7 +143,30 @@ def validate_appliance_df(df: pd.DataFrame | Mapping[str, Any]) -> pd.DataFrame:
     if (clean_df["peak_hours"] > clean_df["hours_per_day"]).any():
         raise ValueError("Column 'peak_hours' cannot exceed 'hours_per_day'.")
 
-    clean_df["after_hours"] = [_coerce_bool(val) for val in clean_df["after_hours"]]
+    raw_ah = list(clean_df["after_hours"])
+    all_legacy_bool = all(
+        _is_bool_like(v)
+        or (isinstance(v, str) and v.strip().lower() in (_FALSE_STRINGS | _TRUE_STRINGS))
+        for v in raw_ah
+    )
+    if all_legacy_bool:
+        clean_df["after_hours"] = [
+            bool(v) if _is_bool_like(v) else (v.strip().lower() in _TRUE_STRINGS)
+            for v in raw_ah
+        ]
+        if "_after_hours_legacy_full" in clean_df.columns:
+            clean_df = clean_df.drop(columns=["_after_hours_legacy_full"])
+    else:
+        parsed_ah = [
+            _parse_after_hours(val, float(hrs))
+            for val, hrs in zip(raw_ah, clean_df["hours_per_day"])
+        ]
+        clean_df["after_hours"] = pd.Series([float(pair[0]) for pair in parsed_ah], index=clean_df.index, dtype=float)
+        legacy_flags = [bool(pair[1]) for pair in parsed_ah]
+        if any(legacy_flags):
+            clean_df["_after_hours_legacy_full"] = legacy_flags
+        elif "_after_hours_legacy_full" in clean_df.columns:
+            clean_df = clean_df.drop(columns=["_after_hours_legacy_full"])
     clean_df["name"] = [
         str(val).strip() if not pd.isna(val) and str(val).strip() else "Unnamed Appliance"
         for val in clean_df["name"]

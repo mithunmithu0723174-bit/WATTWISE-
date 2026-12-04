@@ -218,26 +218,35 @@ class TestExplainModule(unittest.TestCase):
         fake_response = types.SimpleNamespace(
             text="Save ₹2,962/month starting with ₹861/month from timers."
         )
-        fake_model = mock.MagicMock()
-        fake_model.generate_content.return_value = fake_response
+        fake_models = mock.MagicMock()
+        fake_models.generate_content.return_value = fake_response
+        fake_client = types.SimpleNamespace(models=fake_models)
+        fake_client_cls = mock.MagicMock(return_value=fake_client)
 
-        fake_genai = types.ModuleType("google.generativeai")
-        fake_genai.configure = mock.MagicMock()
-        fake_genai.GenerativeModel = mock.MagicMock(return_value=fake_model)
+        fake_genai = types.ModuleType("google.genai")
+        fake_genai.Client = fake_client_cls
+        fake_types = types.ModuleType("google.genai.types")
+        fake_types.GenerateContentConfig = mock.MagicMock(side_effect=lambda **kw: kw)
+        fake_genai.types = fake_types
 
         fake_google = types.ModuleType("google")
-        fake_google.generativeai = fake_genai
+        fake_google.genai = fake_genai
 
         with mock.patch.dict(
-            sys.modules, {"google": fake_google, "google.generativeai": fake_genai}
+            sys.modules,
+            {
+                "google": fake_google,
+                "google.genai": fake_genai,
+                "google.genai.types": fake_types,
+            },
         ):
             meta = explain_with_metadata(self.SAMPLE_RESULTS, api_key="test-key-123")
             self.assertEqual(meta["source"], "gemini")
             self.assertIn("₹2,962/month", meta["text"])
-            fake_genai.configure.assert_called_once_with(api_key="test-key-123")
+            fake_client_cls.assert_called_once_with(api_key="test-key-123")
 
             # Now test graceful fallback if Gemini API errors out
-            fake_model.generate_content.side_effect = RuntimeError("quota exceeded")
+            fake_models.generate_content.side_effect = RuntimeError("quota exceeded")
             fallback_meta = explain_with_metadata(
                 self.SAMPLE_RESULTS, api_key="test-key-123"
             )

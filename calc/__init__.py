@@ -8,6 +8,7 @@ evaluation.
 
 from calc.consumption import calibrate, estimate_consumption, monthly_cost
 from calc.schedule import compare_schedule
+from calc.schema import build_audit_bundle, build_audit_results
 from calc.solar import (
     clear_yield_cache,
     evaluate_solar,
@@ -23,6 +24,8 @@ __all__ = [
     "monthly_cost",
     "detect_waste",
     "compare_schedule",
+    "build_audit_bundle",
+    "build_audit_results",
     "clear_yield_cache",
     "evaluate_solar",
     "get_solar_yield",

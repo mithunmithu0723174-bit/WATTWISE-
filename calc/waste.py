@@ -12,6 +12,7 @@ from collections.abc import Mapping
 import re
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from calc.consumption import (
@@ -145,8 +146,12 @@ def _check_after_hours(
     effective_rate: float,
     operating_hours: float | None,
 ) -> dict[str, Any] | None:
-    """Detect avoidable after-hours electricity usage."""
-    if not bool(row["after_hours"]):
+    """Detect avoidable after-hours electricity usage using numeric after_hours."""
+    raw_ah = row["after_hours"]
+    is_bool_dtype = isinstance(raw_ah, (bool, np.bool_))
+    is_legacy = is_bool_dtype or bool(row.get("_after_hours_legacy_full", False))
+    after_hours_val = float(raw_ah) if not is_bool_dtype else (float(row["hours_per_day"]) if raw_ah else 0.0)
+    if (is_bool_dtype and not bool(raw_ah)) or (not is_bool_dtype and after_hours_val <= 0.0 and not is_legacy):
         return None
 
     kwh_month = float(row["kwh_month"])
@@ -154,10 +159,17 @@ def _check_after_hours(
     name = str(row["name"])
     category = str(row["category"]).strip().lower()
 
-    if kwh_month <= 0.0:
+    if kwh_month <= 0.0 or hours_per_day <= 0.0:
         return None
 
-    if operating_hours is not None and hours_per_day > operating_hours:
+    if not is_legacy:
+        wasted_hours = min(after_hours_val, hours_per_day)
+        after_fraction = wasted_hours / hours_per_day
+        kwh_wasted = kwh_month * after_fraction
+        fraction_desc = (
+            f"(after_hours / hours_per_day) = ({wasted_hours:g} / {hours_per_day:g}) = {after_fraction:.4f}"
+        )
+    elif operating_hours is not None and hours_per_day > operating_hours:
         after_fraction = (hours_per_day - operating_hours) / hours_per_day
         kwh_wasted = kwh_month * after_fraction
         fraction_desc = (

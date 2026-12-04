@@ -4,7 +4,7 @@ Design principle ("No black-box AI"):
 All kWh, INR (₹), waste, schedule, and solar payback calculations are computed
 deterministically by WattWise's Python engines. This module ONLY translates
 already-computed numbers in `results_dict` into plain-language advice for an
-Indian small shopkeeper using the free Gemini API (`google-generativeai`), and
+Indian small shopkeeper using the Google Gen AI SDK (`google-genai`), and
 falls back automatically to a deterministic template when no API key is set or
 the API call fails.
 """
@@ -16,8 +16,8 @@ import os
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
-FALLBACK_GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+FALLBACK_GEMINI_MODELS = ("gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.1-pro-preview")
 
 _PLACEHOLDER_KEYS = {
     "",
@@ -149,18 +149,21 @@ def _format_actions(actions: Any) -> list[str]:
             item,
             "savings_inr_per_month",
             "monthly_savings_inr",
+            "monthly_savings_rs",
             "save_inr_per_month",
             "savings_inr",
+            "rupees_per_month",
         )
         savings_kwh = _pick(
             item,
             "savings_kwh_per_month",
             "monthly_savings_kwh",
             "savings_kwh",
+            "kwh_wasted",
         )
         payback_months = _pick(item, "payback_months", "payback_period_months")
         payback_years = _pick(item, "payback_years")
-        cost_inr = _pick(item, "cost_inr", "capex_inr", "upfront_cost_inr")
+        cost_inr = _pick(item, "cost_inr", "capex_inr", "upfront_cost_inr", "upfront_cost_rs")
         formula = _pick(item, "formula", "reason", "explanation")
 
         parts: list[str] = [str(title) if title else f"Action {idx}"]
@@ -429,12 +432,44 @@ def template_explain(results_dict: Mapping[str, Any]) -> str:
     return "\n\n".join(sections)
 
 
+def _resolve_candidate_models(model_name: str | None = None) -> list[str]:
+    """Build ordered list of Gemini models from argument, env vars, and defaults."""
+    _load_dotenv_if_available()
+    env_fallbacks_raw = os.getenv("GEMINI_FALLBACK_MODELS", "").strip()
+    env_fallbacks = [m.strip() for m in env_fallbacks_raw.split(",") if m.strip()] if env_fallbacks_raw else []
+    chosen_model = (model_name or os.getenv("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).strip()
+    ordered: list[str] = []
+    for candidate in [chosen_model, *env_fallbacks, *FALLBACK_GEMINI_MODELS]:
+        if candidate and candidate not in ordered:
+            ordered.append(candidate)
+    return ordered
+
+
+def list_available_gemini_models(api_key: str | None = None) -> list[str]:
+    """Query Google Gen AI SDK for available models (returns [] if unavailable)."""
+    resolved_key = _resolve_api_key(api_key)
+    if not resolved_key:
+        return []
+    try:
+        from google import genai  # type: ignore
+
+        client = genai.Client(api_key=resolved_key)
+        names: list[str] = []
+        for m in client.models.list():
+            name = getattr(m, "name", "")
+            if name:
+                names.append(name.removeprefix("models/"))
+        return names
+    except Exception:
+        return []
+
+
 def explain_with_metadata(
     results_dict: Mapping[str, Any],
     api_key: str | None = None,
     model_name: str | None = None,
 ) -> dict[str, Any]:
-    """Generate shopkeeper advice via Gemini API, falling back cleanly to templates.
+    """Generate shopkeeper advice via Google Gen AI SDK, falling back cleanly to templates.
 
     Returns:
         dict with keys:
@@ -464,24 +499,22 @@ def explain_with_metadata(
         }
 
     try:
-        import google.generativeai as genai  # type: ignore
+        from google import genai  # type: ignore
+        from google.genai import types  # type: ignore
     except ImportError:
         return {
             "text": template_explain(results_dict),
             "source": "template",
             "model": None,
-            "fallback_reason": "google_generativeai_not_installed",
+            "fallback_reason": "google_genai_not_installed",
         }
 
     prompt = build_prompt(results_dict)
-    chosen_model = model_name or os.getenv("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
-    candidate_models = [chosen_model] + [
-        m for m in FALLBACK_GEMINI_MODELS if m != chosen_model
-    ]
+    candidate_models = _resolve_candidate_models(model_name)
 
     last_error: Exception | None = None
     try:
-        genai.configure(api_key=resolved_key)
+        client = genai.Client(api_key=resolved_key)
     except Exception as exc:
         return {
             "text": template_explain(results_dict),
@@ -490,15 +523,13 @@ def explain_with_metadata(
             "fallback_reason": f"gemini_config_error: {exc}",
         }
 
+    config = types.GenerateContentConfig(temperature=0.2, max_output_tokens=700)
     for candidate in candidate_models:
         try:
-            model = genai.GenerativeModel(candidate)
-            response = model.generate_content(
-                prompt,
-                generation_config={
-                    "temperature": 0.2,
-                    "max_output_tokens": 700,
-                },
+            response = client.models.generate_content(
+                model=candidate,
+                contents=prompt,
+                config=config,
             )
             text = getattr(response, "text", None)
             if isinstance(text, str) and text.strip():
@@ -532,7 +563,7 @@ def explain(
 ) -> str:
     """Turn computed WattWise audit numbers into plain-language shopkeeper advice.
 
-    Uses the free Gemini API (`google-generativeai`) when an API key is present
+    Uses the Google Gen AI SDK (`google-genai`) when an API key is present
     and strictly forbids inventing numbers. Automatically falls back to a
     deterministic template-based explanation if no API key is configured or if
     the API request fails.
