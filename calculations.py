@@ -10,8 +10,9 @@ from typing import Any
 
 import pandas as pd
 
-from calc.consumption import calibrate, estimate_consumption, monthly_cost
+from calc.consumption import calibrate, estimate_consumption, monthly_cost, validate_appliance_df
 from calc.schedule import compare_schedule
+from calc.schema import build_audit_result
 from calc.solar import evaluate_solar, payback_curve, size_system
 from calc.waste import detect_waste
 from database import Appliance, ShopProfile, User
@@ -52,7 +53,7 @@ def appliances_to_df(appliances: list[Appliance] | list[dict[str, Any]]) -> pd.D
     columns = ["name", "watts", "qty", "hours_per_day", "peak_hours", "after_hours", "category"]
     if not rows:
         return pd.DataFrame(columns=columns)
-    return pd.DataFrame(rows, columns=columns)
+    return validate_appliance_df(pd.DataFrame(rows, columns=columns))
 
 
 def build_tariff_spec(profile: ShopProfile) -> dict[str, Any]:
@@ -154,8 +155,21 @@ def compute_shop_analytics(
     )
     solar_payback = payback_curve(evaluation=solar_eval)
 
-    # 5. Prioritized Action Plan
+    # 5. Prioritized Action Plan & Canonical AuditResult (for UI + ai/explain.py)
     action_plan = _build_action_plan(waste_items, solar_eval, profile)
+    audit_result = build_audit_result(
+        shop_name=user.shop_name,
+        business_type=profile.business_type,
+        city=user.city,
+        tariff_label=f"{profile.tariff_type.upper()} (duty {profile.duty_tax_pct:.1f}%)",
+        actual_bill_inr=float(profile.monthly_bill),
+        est_result=est_res,
+        cal_result=cal_res if estimated_kwh > 0 and profile.monthly_units >= 0 else None,
+        cost_result=cost_res,
+        waste_items=waste_items,
+        solar_eval=solar_eval,
+        days_per_month=days_per_month,
+    )
 
     return {
         "raw_df": raw_df,
@@ -184,6 +198,7 @@ def compute_shop_analytics(
         "solar_eval": solar_eval,
         "solar_payback": solar_payback,
         "action_plan": action_plan,
+        "audit_result": audit_result,
     }
 
 

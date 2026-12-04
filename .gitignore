@@ -6,6 +6,9 @@ __pycache__/
 venv/
 .env
 wattwise.db
+wattwise.db-shm
+wattwise.db-wal
+*.db-journal
 *.egg-info/
 dist/
 build/

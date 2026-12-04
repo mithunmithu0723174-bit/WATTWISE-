@@ -1,7 +1,10 @@
-"""Shop Owner Portal view for WattWise SaaS."""
+"""Shop Owner Portal view for WattWise."""
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 from types import SimpleNamespace
 from typing import Any
 
@@ -10,9 +13,18 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from ai.explain import explain_with_metadata
+from ai.ocr import extract_bill_data
 from auth import logout_user
+from calc.catalog import (
+    MAX_UPLOAD_BYTES,
+    load_sample_presets,
+    load_tariffs_catalog,
+    sanitize_spreadsheet_text,
+)
+from calc.consumption import validate_appliance_df
 from calculations import compute_shop_analytics, run_schedule_comparison
-from chatbot import ask_energy_advisor, get_ai_provider_label
+from chatbot import ask_energy_advisor_with_metadata, get_ai_provider_label
 from database import (
     get_appliance_presets,
     get_city_solar_yields,
@@ -20,11 +32,49 @@ from database import (
     replace_appliances,
     save_shop_profile,
 )
-from theme import get_palette, render_theme_toggle
+from theme import (
+    esc,
+    get_palette,
+    kpi_card_html,
+    render_theme_toggle,
+    section_header_html,
+    sidebar_profile_html,
+)
 
 
 def _bump_cache() -> None:
     st.session_state["cache_epoch"] = int(st.session_state.get("cache_epoch", 0)) + 1
+
+
+def run_bill_ocr(file_or_bytes: Any) -> dict[str, Any]:
+    """Run bill photo OCR safely with size bounds and optional Gemini Vision fallback."""
+    if file_or_bytes is None:
+        return {"units_kwh": None, "amount_inr": None, "error": "No file provided.", "warnings": []}
+
+    raw_bytes: bytes | None = None
+    if isinstance(file_or_bytes, (bytes, bytearray)):
+        raw_bytes = bytes(file_or_bytes)
+    elif hasattr(file_or_bytes, "size") and isinstance(file_or_bytes.size, int):
+        if file_or_bytes.size > MAX_UPLOAD_BYTES:
+            return {"units_kwh": None, "amount_inr": None, "error": "Uploaded bill image exceeds 5 MB limit.", "warnings": []}
+
+    if raw_bytes is not None and len(raw_bytes) > MAX_UPLOAD_BYTES:
+        return {"units_kwh": None, "amount_inr": None, "error": "Uploaded bill image exceeds 5 MB limit.", "warnings": []}
+
+    tesseract_cmd = os.getenv("TESSERACT_CMD") or None
+    return extract_bill_data(file_or_bytes, tesseract_cmd=tesseract_cmd, allow_gemini_fallback=True)
+
+
+def _section_header_html(icon_key: str, title: str, subtitle: str) -> str:
+    return section_header_html(icon_key, title, subtitle)
+
+
+def _kpi_card(label: str, value: str, delta: str = "", tone: str = "default", accent: str = "cerulean") -> str:
+    return kpi_card_html(label, value, delta=delta, tone=tone, accent=accent)
+
+
+def _sidebar_profile_html(display_name: str, meta_text: str) -> str:
+    return sidebar_profile_html("WattWise", display_name, meta_text)
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -69,7 +119,7 @@ def _load_shop_bundle(user_id: int, cache_epoch: int) -> dict[str, Any] | None:
             quantity=int(a.quantity),
             daily_hours=float(a.daily_hours),
             peak_hours=float(a.peak_hours),
-            after_hours=bool(a.after_hours),
+            after_hours=0.0 if isinstance(a.after_hours, bool) else float(a.after_hours),
             category=a.category or "other",
         )
         for a in appliances
@@ -84,37 +134,19 @@ def _load_shop_bundle(user_id: int, cache_epoch: int) -> dict[str, Any] | None:
     }
 
 
-def _svg_header(icon_svg: str, title: str, subtitle: str) -> None:
-    st.markdown(
-        f"""
-        <div class="ww-section-header">
-            <div class="ww-section-icon">{icon_svg}</div>
-            <div>
-                <h2>{title}</h2>
-                <p>{subtitle}</p>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-def _kpi_card(label: str, value: str, delta: str = "", tone: str = "default", accent: str = "cerulean") -> str:
-    delta_html = f'<div class="ww-kpi-delta ww-tone-{tone}">{delta}</div>' if delta else ""
-    accent_cls = " ww-accent-rose" if accent == "rose" else ""
-    return (
-        f'<div class="ww-kpi-card{accent_cls}">'
-        f'<div class="ww-kpi-label">{label}</div>'
-        f'<div class="ww-kpi-value">{value}</div>'
-        f'{delta_html}'
-        f'</div>'
-    )
+def _svg_header(icon_key: str, title: str, subtitle: str) -> None:
+    st.markdown(_section_header_html(icon_key, title, subtitle), unsafe_allow_html=True)
 
 
 def render_shop_portal(auth_user: dict[str, Any]) -> None:
     """Render the full Shop Owner Portal with sidebar, pill navigation, and AI Advisor."""
     epoch = int(st.session_state.get("cache_epoch", 0))
-    bundle = _load_shop_bundle(int(auth_user["id"]), epoch)
+    try:
+        bundle = _load_shop_bundle(int(auth_user["id"]), epoch)
+    except Exception as exc:
+        st.error(f"Calculation or data validation error: {exc}")
+        bundle = None
+
     if bundle is None:
         st.error("Unable to load shop profile from database.")
         if st.button("Return to Login"):
@@ -132,21 +164,7 @@ def render_shop_portal(auth_user: dict[str, Any]) -> None:
 
     with st.sidebar:
         st.markdown(
-            f"""
-            <div class="ww-sidebar-brand">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="{p['cerulean']}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-                </svg>
-                <span>WattWise</span>
-            </div>
-            <div class="ww-sidebar-profile">
-                <div class="ww-avatar">{user.shop_name[:2].upper()}</div>
-                <div>
-                    <div class="ww-profile-name">{user.shop_name}</div>
-                    <div class="ww-profile-meta">{profile.business_type} &bull; {user.city}</div>
-                </div>
-            </div>
-            """,
+            _sidebar_profile_html(user.shop_name, f"{profile.business_type} • {user.city}"),
             unsafe_allow_html=True,
         )
 
@@ -202,7 +220,7 @@ def render_shop_portal(auth_user: dict[str, Any]) -> None:
 
 def _render_money_flow(profile: Any, analytics: dict[str, Any], p: dict[str, str]) -> None:
     _svg_header(
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>',
+        "money",
         "Money Flow & Consumption Breakdown",
         "Calibrated appliance-level energy & rupee cost matched to your actual utility bill.",
     )
@@ -217,7 +235,7 @@ def _render_money_flow(profile: Any, analytics: dict[str, Any], p: dict[str, str
     st.write("")
     cal_df = analytics["calibrated_df"]
     if cal_df.empty:
-        st.info("Add appliances in **My Shop & Appliances** to view your consumption breakdown.")
+        st.info("Add appliances or load a CSV template in **My Shop & Appliances** to view your consumption breakdown.")
         return
 
     chart_colors = [p["cerulean"], p["neon_rose"], "#38BDF8", "#FB7185", "#10B981", "#A855F7"]
@@ -265,7 +283,7 @@ def _render_money_flow(profile: Any, analytics: dict[str, Any], p: dict[str, str
         )
         st.plotly_chart(fig_pie, use_container_width=True)
 
-    display_cols = ["name", "category", "watts", "qty", "hours_per_day", "kwh_month", "peak_kwh", "cost_month"]
+    display_cols = ["name", "category", "watts", "qty", "hours_per_day", "after_hours", "kwh_month", "peak_kwh", "cost_month"]
     st.dataframe(
         cal_df[display_cols],
         use_container_width=True,
@@ -276,6 +294,7 @@ def _render_money_flow(profile: Any, analytics: dict[str, Any], p: dict[str, str
             "watts": st.column_config.NumberColumn("Watts", format="%.0f W"),
             "qty": st.column_config.NumberColumn("Qty", format="%d"),
             "hours_per_day": st.column_config.NumberColumn("Hrs/Day", format="%.1f h"),
+            "after_hours": st.column_config.NumberColumn("After-Hrs/Day", format="%.1f h"),
             "kwh_month": st.column_config.NumberColumn("Calibrated kWh/Mo", format="%.1f"),
             "peak_kwh": st.column_config.NumberColumn("Peak kWh/Mo", format="%.1f"),
             "cost_month": st.column_config.NumberColumn("Est. Cost (₹/Mo)", format="₹%,.0f"),
@@ -288,13 +307,13 @@ def _render_money_flow(profile: Any, analytics: dict[str, Any], p: dict[str, str
 
 def _render_waste_found(profile: Any, analytics: dict[str, Any]) -> None:
     _svg_header(
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+        "waste",
         "Energy Waste & Leakages Detected",
         "Automated audit of after-hours usage, peak-tariff exposure, and legacy equipment inefficiency.",
     )
 
     waste_items = analytics["waste_items"]
-    bill_pct = (analytics["total_waste_rs"] / max(1.0, profile.monthly_bill)) * 100.0
+    bill_pct = (analytics["total_waste_rs"] / max(1.0, profile.monthly_bill)) * 100.0 if profile.monthly_bill > 0 else 0.0
     k1, k2, k3 = st.columns(3)
     k1.markdown(_kpi_card("Monthly Waste Found", f"₹{analytics['total_waste_rs']:,.0f}/mo", f"{bill_pct:.1f}% of monthly bill", "warning", accent="rose"), unsafe_allow_html=True)
     k2.markdown(_kpi_card("Wasted Energy", f"{analytics['total_waste_kwh']:.1f} kWh/mo", f"₹{analytics['total_waste_rs']*12:,.0f}/year potential savings", "positive"), unsafe_allow_html=True)
@@ -322,7 +341,7 @@ def _render_waste_found(profile: Any, analytics: dict[str, Any]) -> None:
 @st.fragment
 def _render_schedule_tweaks(analytics: dict[str, Any], p: dict[str, str]) -> None:
     _svg_header(
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+        "clock",
         "Schedule Optimization Simulator",
         "Test shifting peak-hour loads or reducing after-hours runtime without altering your saved inventory.",
     )
@@ -348,12 +367,16 @@ def _render_schedule_tweaks(analytics: dict[str, Any], p: dict[str, str]) -> Non
     safe_after["after_hours"] = pd.to_numeric(safe_after["after_hours"], errors="coerce").fillna(0.0)
     safe_after["after_hours"] = safe_after[["after_hours", "hours_per_day"]].min(axis=1).clip(lower=0.0)
 
-    sim = run_schedule_comparison(
-        raw_df,
-        safe_after,
-        analytics["tariff_spec"],
-        days_per_month=analytics["days_per_month"],
-    )
+    try:
+        sim = run_schedule_comparison(
+            raw_df,
+            safe_after,
+            analytics["tariff_spec"],
+            days_per_month=analytics["days_per_month"],
+        )
+    except Exception as exc:
+        st.error(f"Schedule calculation error: {exc}")
+        return
 
     m1, m2, m3, m4 = st.columns(4)
     m1.markdown(_kpi_card("Current Schedule Cost", f"₹{sim['before_cost']:,.0f}/mo", f"{sim['before_kwh']:.1f} kWh"), unsafe_allow_html=True)
@@ -383,7 +406,7 @@ def _render_schedule_tweaks(analytics: dict[str, Any], p: dict[str, str]) -> Non
 
 def _render_solar_battery(user: Any, analytics: dict[str, Any], p: dict[str, str]) -> None:
     _svg_header(
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/></svg>',
+        "solar",
         f"Rooftop Solar & Battery Sizing ({user.city})",
         f"City Solar Yield: {analytics['solar_yield']:.2f} kWh/kWp/day • {analytics['subsidy_info']}",
     )
@@ -458,16 +481,28 @@ def _render_solar_battery(user: Any, analytics: dict[str, Any], p: dict[str, str
         st.code(sizing["formula"] + "\n\n" + ev["formula"], language="text")
 
 
+def _get_cached_explanation(audit_result: dict[str, Any]) -> dict[str, Any]:
+    digest = hashlib.sha256(json.dumps(audit_result, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    cache_key = f"explain_cache::{digest}"
+    cached = st.session_state.get(cache_key)
+    if isinstance(cached, dict):
+        return cached
+    meta = explain_with_metadata(audit_result)
+    st.session_state[cache_key] = meta
+    return meta
+
+
 def _render_action_plan(analytics: dict[str, Any]) -> None:
     _svg_header(
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+        "check",
         "Prioritized Energy Action Plan",
-        "Step-by-step roadmap ranked by monthly rupee savings and implementation effort.",
+        "Step-by-step roadmap ranked by monthly rupee savings and plain-language summary from calc/schema.",
     )
 
     plan = analytics["action_plan"]
+    audit_result = analytics["audit_result"]
     if not plan:
-        st.info("No action items generated yet. Add appliances in **My Shop & Appliances**.")
+        st.info("No action items generated yet. Add appliances or load a template in **My Shop & Appliances**.")
         return
 
     plan_df = pd.DataFrame(plan)
@@ -478,6 +513,18 @@ def _render_action_plan(analytics: dict[str, Any]) -> None:
     c1.markdown(_kpi_card("Total Actionable Monthly Savings", f"₹{total_mo:,.0f}/mo", f"{len(plan)} prioritized actions", "positive"), unsafe_allow_html=True)
     c2.markdown(_kpi_card("Total Annual Savings Potential", f"₹{total_yr:,.0f}/yr", "Combined efficiency + solar", accent="rose"), unsafe_allow_html=True)
     st.write("")
+
+    explain_meta = _get_cached_explanation(audit_result)
+    src_label = (
+        f"Google Gemini ({explain_meta.get('model')})"
+        if explain_meta.get("source") == "gemini"
+        else "Deterministic Template (calc/schema)"
+    )
+    with st.container(border=True):
+        st.caption(f"Plain-Language Summary · Source: {src_label}")
+        if explain_meta.get("fallback_reason") and explain_meta.get("fallback_reason") != "missing_api_key":
+            st.warning(f"Gemini fallback active: {explain_meta['fallback_reason']}")
+        st.markdown(str(explain_meta.get("text", "")), unsafe_allow_html=False)
 
     st.dataframe(
         plan_df[["priority", "tier", "timeline", "appliance", "action", "monthly_savings_rs", "annual_savings_rs"]],
@@ -511,12 +558,113 @@ def _render_shop_editor(
     presets: list[dict[str, Any]],
 ) -> None:
     _svg_header(
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+        "shop",
         "My Shop & Appliances (Saved to Database)",
-        "Update your electricity bill, tariff, rooftop area, and appliance inventory. Changes persist across sessions.",
+        "Upload a bill photo, select an approximate reference tariff or CSV template, and save your shop data.",
     )
 
-    city_names = [c["city"] for c in cities_list] or ["Jaipur", "Delhi", "Mumbai", "Bengaluru"]
+    # 1. Optional Bill Photo OCR (ai/ocr.py)
+    with st.expander("Optional: Extract Units (kWh) & Amount (₹) from Bill Photo"):
+        uploaded_bill = st.file_uploader(
+            "Upload electricity bill photo (PNG/JPG/WEBP, max 5 MB)",
+            type=["png", "jpg", "jpeg", "webp"],
+            key="portal_bill_ocr_uploader",
+        )
+        if uploaded_bill is not None:
+            ocr_res = run_bill_ocr(uploaded_bill)
+            if ocr_res.get("error"):
+                st.warning(str(ocr_res["error"]))
+            else:
+                ext_kwh = ocr_res.get("units_kwh")
+                ext_rs = ocr_res.get("amount_inr")
+                st.info(
+                    f"Extracted via {ocr_res.get('source', 'ocr')} (confidence: {ocr_res.get('confidence', 'none')}): "
+                    f"Units = `{ext_kwh}` kWh, Bill = `₹{ext_rs}`"
+                )
+                for w in ocr_res.get("warnings", []):
+                    st.caption(f"Note: {w}")
+                if ext_kwh is not None or ext_rs is not None:
+                    if st.button("Confirm & Apply Extracted Bill Values", key="apply_portal_ocr"):
+                        save_shop_profile(
+                            user.id,
+                            shop_name=user.shop_name,
+                            city=user.city,
+                            business_type=profile.business_type,
+                            monthly_bill=float(ext_rs) if ext_rs is not None else float(profile.monthly_bill),
+                            monthly_units=float(ext_kwh) if ext_kwh is not None else float(profile.monthly_units),
+                            roof_area_sqft=float(profile.roof_area_sqft),
+                            operating_days=int(profile.operating_days),
+                            open_hour=int(profile.open_hour),
+                            close_hour=int(profile.close_hour),
+                            tariff_type=profile.tariff_type,
+                            normal_rate=float(profile.normal_rate),
+                            peak_rate=float(profile.peak_rate),
+                            fixed_charge=float(profile.fixed_charge),
+                            duty_tax_pct=float(profile.duty_tax_pct),
+                        )
+                        _bump_cache()
+                        st.success("Confirmed OCR values saved to your shop profile!")
+                        st.rerun()
+
+    # 2. Reference Commercial Tariffs (data/tariffs.json)
+    catalog = load_tariffs_catalog()
+    tariff_options: dict[str, str] = {"": "Select state reference tariff (approximate)..."}
+    for state_key, state_data in catalog.get("states", {}).items():
+        s_name = state_data.get("state_name", state_key)
+        util = state_data.get("utility", "")
+        if "flat" in state_data:
+            tariff_options[f"{state_key}:flat"] = f"{s_name} — {util} (Flat, approx.)"
+        if "tod" in state_data:
+            tariff_options[f"{state_key}:tod"] = f"{s_name} — {util} (ToD, approx.)"
+
+    t_ref_col1, t_ref_col2 = st.columns([3, 1])
+    chosen_ref = t_ref_col1.selectbox(
+        "Reference State Commercial Tariffs (`data/tariffs.json`)",
+        options=list(tariff_options.keys()),
+        format_func=lambda k: tariff_options[k],
+        key="portal_tariff_ref_choice",
+    )
+    if t_ref_col2.button("Apply Reference Tariff", use_container_width=True, disabled=not chosen_ref):
+        st_key, mode = chosen_ref.split(":", 1)
+        block = catalog["states"][st_key][mode]
+        if mode == "flat":
+            new_type = "flat"
+            new_norm = float(block["energy_charge_inr_per_kwh"])
+            new_peak = new_norm
+        else:
+            new_type = "tod"
+            new_norm = float(block["off_peak_rate_inr_per_kwh"])
+            new_peak = float(block["peak_rate_inr_per_kwh"])
+        new_fixed = float(block.get("fixed_charge_inr", 0.0))
+        save_shop_profile(
+            user.id,
+            shop_name=user.shop_name,
+            city=user.city,
+            business_type=profile.business_type,
+            monthly_bill=float(profile.monthly_bill),
+            monthly_units=float(profile.monthly_units),
+            roof_area_sqft=float(profile.roof_area_sqft),
+            operating_days=int(profile.operating_days),
+            open_hour=int(profile.open_hour),
+            close_hour=int(profile.close_hour),
+            tariff_type=new_type,
+            normal_rate=new_norm,
+            peak_rate=new_peak,
+            fixed_charge=new_fixed,
+            duty_tax_pct=float(profile.duty_tax_pct),
+        )
+        _bump_cache()
+        st.success("Applied approximate reference tariff from data/tariffs.json.")
+        st.rerun()
+
+    if chosen_ref and ":" in chosen_ref:
+        st_key, _ = chosen_ref.split(":", 1)
+        st_info = catalog["states"].get(st_key, {})
+        st.caption(
+            f"Approximate benchmark ({st_info.get('tariff_category', '')}). {st_info.get('statutory_levies_note', '')}"
+        )
+
+    city_names = [c["city"] for c in cities_list] or ["Bengaluru", "Mysuru", "Mangaluru", "Hubballi-Dharwad", "Kalaburagi"]
     if user.city not in city_names:
         city_names.append(user.city)
 
@@ -548,7 +696,7 @@ def _render_shop_editor(
         t1, t2, t3, t4, t5, t6 = st.columns(6)
         open_hour = t1.number_input("Open Hour (0-23)", min_value=0, max_value=23, value=int(profile.open_hour))
         close_hour = t2.number_input("Close Hour (1-24)", min_value=1, max_value=24, value=int(profile.close_hour))
-        tariff_type = t3.selectbox("Tariff Type", options=["tod", "flat"], index=0 if profile.tariff_type == "tod" else 1)
+        tariff_type = t3.selectbox("Tariff Type", options=["flat", "tod"], index=0 if profile.tariff_type == "flat" else 1)
         normal_rate = t4.number_input("Normal Rate (₹/kWh)", min_value=0.0, value=float(profile.normal_rate), step=0.25)
         peak_rate = t5.number_input("Peak Rate (₹/kWh)", min_value=0.0, value=float(profile.peak_rate), step=0.25)
         fixed_charge = t6.number_input("Fixed Charge (₹)", min_value=0.0, value=float(profile.fixed_charge), step=25.0)
@@ -557,7 +705,7 @@ def _render_shop_editor(
         if st.form_submit_button("Save Shop & Tariff Settings", type="primary"):
             save_shop_profile(
                 user.id,
-                shop_name=shop_name,
+                shop_name=sanitize_spreadsheet_text(shop_name) or user.shop_name,
                 city=city,
                 business_type=business_type,
                 monthly_bill=monthly_bill,
@@ -572,19 +720,68 @@ def _render_shop_editor(
                 fixed_charge=fixed_charge,
                 duty_tax_pct=duty_tax_pct,
             )
-            st.session_state["auth_user"]["shop_name"] = shop_name
+            st.session_state["auth_user"]["shop_name"] = sanitize_spreadsheet_text(shop_name) or user.shop_name
             st.session_state["auth_user"]["city"] = city
             _bump_cache()
-            st.success("Shop profile saved to SQLite database!")
+            st.success("Shop profile saved to database!")
             st.rerun()
 
     st.divider()
     st.subheader("2. Appliance Inventory")
 
+    # 3. Load Shop Template from data/sample_*.csv or Upload CSV
+    sample_presets = load_sample_presets()
+    scol1, scol2 = st.columns([3, 1])
+    chosen_sample = scol1.selectbox("Replace inventory from Shop Template (`data/sample_*.csv`)", options=list(sample_presets.keys()), key="portal_sample_csv_sel")
+    if scol2.button("Load Shop Template", use_container_width=True):
+        df_sample = sample_presets[chosen_sample]["appliances_df"]
+        records = [
+            {
+                "name": sanitize_spreadsheet_text(row["name"]),
+                "watts": float(row["watts"]),
+                "quantity": int(row["qty"]),
+                "daily_hours": float(row["hours_per_day"]),
+                "peak_hours": float(row["peak_hours"]),
+                "after_hours": float(row["after_hours"]),
+                "category": str(row["category"]),
+            }
+            for _, row in df_sample.iterrows()
+        ]
+        replace_appliances(user.id, records)
+        _bump_cache()
+        st.success(f"Loaded {len(records)} appliances from {chosen_sample}.")
+        st.rerun()
+
+    uploaded_csv = st.file_uploader("Or upload your appliance CSV (max 5 MB)", type=["csv"], key="portal_csv_uploader")
+    if uploaded_csv is not None:
+        if uploaded_csv.size > MAX_UPLOAD_BYTES:
+            st.error("Uploaded CSV exceeds 5 MB limit.")
+        else:
+            try:
+                loaded_df = validate_appliance_df(pd.read_csv(uploaded_csv))
+                records = [
+                    {
+                        "name": sanitize_spreadsheet_text(row["name"]),
+                        "watts": float(row["watts"]),
+                        "quantity": int(row["qty"]),
+                        "daily_hours": float(row["hours_per_day"]),
+                        "peak_hours": float(row["peak_hours"]),
+                        "after_hours": float(row["after_hours"]),
+                        "category": str(row["category"]),
+                    }
+                    for _, row in loaded_df.iterrows()
+                ]
+                replace_appliances(user.id, records)
+                _bump_cache()
+                st.success(f"Imported {len(records)} appliances from CSV.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Invalid appliance CSV: {exc}")
+
     if presets:
         pcol1, pcol2 = st.columns([3, 1])
         preset_names = [pr["name"] for pr in presets]
-        chosen_preset = pcol1.selectbox("Quick-Add Appliance Template (Admin Presets)", options=preset_names)
+        chosen_preset = pcol1.selectbox("Quick-Add Single Appliance Preset", options=preset_names)
         if pcol2.button("Add Preset", use_container_width=True):
             match = next((pr for pr in presets if pr["name"] == chosen_preset), None)
             if match:
@@ -614,12 +811,16 @@ def _render_shop_editor(
             "daily_hours": float(a.daily_hours),
             "peak_hours": float(a.peak_hours),
             "after_hours": 0.0 if isinstance(a.after_hours, bool) else float(a.after_hours),
-            "category": a.category or "other",
+            "category": a.category or "Other",
         }
         for a in appliances
     ])
     if app_df.empty:
         app_df = pd.DataFrame(columns=["name", "watts", "quantity", "daily_hours", "peak_hours", "after_hours", "category"])
+
+    cat_options = ["Refrigeration", "Cooling", "Lighting", "Signage", "IT & Billing", "Utility", "Kitchen", "Salon", "Ventilation", "Other"]
+    existing_cats = [str(c) for c in app_df["category"].dropna().unique() if str(c) not in cat_options]
+    cat_options.extend(existing_cats)
 
     edited_apps = st.data_editor(
         app_df,
@@ -634,8 +835,8 @@ def _render_shop_editor(
             "after_hours": st.column_config.NumberColumn("After-Hrs/Day", min_value=0.0, max_value=24.0, step=0.5, default=0.0, required=True),
             "category": st.column_config.SelectboxColumn(
                 "Category",
-                options=["refrigeration", "cooling", "lighting", "ventilation", "motor", "other"],
-                default="other",
+                options=cat_options,
+                default="Other",
                 required=True,
             ),
         },
@@ -644,17 +845,35 @@ def _render_shop_editor(
 
     if st.button("Save Appliance Inventory to Database", type="primary"):
         clean_apps = edited_apps.copy()
-        clean_apps["name"] = clean_apps["name"].astype(str).str.strip()
+        clean_apps["name"] = clean_apps["name"].astype(str).map(sanitize_spreadsheet_text)
         clean_apps = clean_apps[(clean_apps["name"] != "") & (clean_apps["name"].str.lower() != "none") & (clean_apps["name"].str.lower() != "nan")]
-        clean_apps["watts"] = pd.to_numeric(clean_apps["watts"], errors="coerce").fillna(100.0).clip(lower=0.0)
-        clean_apps["quantity"] = pd.to_numeric(clean_apps["quantity"], errors="coerce").fillna(1).astype(int).clip(lower=0)
-        clean_apps["daily_hours"] = pd.to_numeric(clean_apps["daily_hours"], errors="coerce").fillna(8.0).clip(lower=0.0, upper=24.0)
-        clean_apps["peak_hours"] = pd.to_numeric(clean_apps["peak_hours"], errors="coerce").fillna(0.0).clip(lower=0.0, upper=24.0)
-        clean_apps["after_hours"] = pd.to_numeric(clean_apps["after_hours"], errors="coerce").fillna(0.0).clip(lower=0.0, upper=24.0)
-        clean_apps["after_hours"] = clean_apps[["after_hours", "daily_hours"]].min(axis=1)
-        clean_apps["category"] = clean_apps["category"].fillna("other").astype(str)
+        try:
+            validation_df = pd.DataFrame({
+                "name": clean_apps["name"],
+                "watts": pd.to_numeric(clean_apps["watts"], errors="raise"),
+                "qty": pd.to_numeric(clean_apps["quantity"], errors="raise"),
+                "hours_per_day": pd.to_numeric(clean_apps["daily_hours"], errors="raise"),
+                "peak_hours": pd.to_numeric(clean_apps["peak_hours"], errors="raise"),
+                "after_hours": pd.to_numeric(clean_apps["after_hours"], errors="raise"),
+                "category": clean_apps["category"].fillna("Other").astype(str),
+            })
+            validated = validate_appliance_df(validation_df)
+        except Exception as exc:
+            st.error(f"Appliance table validation failed: {exc}")
+            return
 
-        records = clean_apps.to_dict(orient="records")
+        records = [
+            {
+                "name": str(row["name"]),
+                "watts": float(row["watts"]),
+                "quantity": int(round(float(row["qty"]))),
+                "daily_hours": float(row["hours_per_day"]),
+                "peak_hours": float(row["peak_hours"]),
+                "after_hours": float(row["after_hours"]),
+                "category": str(row["category"]),
+            }
+            for _, row in validated.iterrows()
+        ]
         replace_appliances(user.id, records)
         _bump_cache()
         st.success(f"Saved {len(records)} appliances to database!")
@@ -665,7 +884,7 @@ def _render_shop_editor(
 def _render_ai_advisor(auth_user: dict[str, Any], profile: Any, analytics: dict[str, Any]) -> None:
     provider_label = get_ai_provider_label()
     _svg_header(
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+        "chat",
         "WattWise AI Energy Advisor",
         f"Grounded in your live shop metrics • Engine: {provider_label}",
     )
@@ -684,11 +903,11 @@ def _render_ai_advisor(auth_user: dict[str, Any], profile: Any, analytics: dict[
 
     q1, q2, q3 = st.columns(3)
     quick_prompt = None
-    if q1.button("Where am I wasting money?", use_container_width=True):
+    if q1.button("Top waste & savings", use_container_width=True):
         quick_prompt = "Where am I wasting money and what are my top energy consumers?"
-    if q2.button("Should I install solar?", use_container_width=True):
+    if q2.button("Should I add solar?", use_container_width=True):
         quick_prompt = "Should I install rooftop solar or solar with battery? What is the payback?"
-    if q3.button("Check after-hours & tariff", use_container_width=True):
+    if q3.button("After-hours & tariff", use_container_width=True):
         quick_prompt = "Analyze my after-hours waste and peak tariff exposure."
 
     user_input = st.chat_input("Ask about your electricity bill, appliances, or solar ROI...")
@@ -696,15 +915,17 @@ def _render_ai_advisor(auth_user: dict[str, Any], profile: Any, analytics: dict[
 
     if prompt_to_run:
         st.session_state["chat_history"].append({"role": "user", "content": prompt_to_run})
-        reply = ask_energy_advisor(
+        reply_meta = ask_energy_advisor_with_metadata(
             prompt_to_run,
             st.session_state["chat_history"],
             auth_user,
             profile,
             analytics,
         )
-        st.session_state["chat_history"].append({"role": "assistant", "content": reply})
+        if reply_meta.get("fallback_reason") and reply_meta.get("fallback_reason") != "missing_api_key":
+            st.warning(f"Gemini fallback active: {reply_meta['fallback_reason']}")
+        st.session_state["chat_history"].append({"role": "assistant", "content": reply_meta["text"]})
 
     for msg in st.session_state["chat_history"]:
         with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
+            st.markdown(str(msg["content"]), unsafe_allow_html=False)

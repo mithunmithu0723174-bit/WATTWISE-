@@ -66,7 +66,7 @@ class User(Base):
     password_hash = Column(String(256), nullable=False)
     role = Column(String(32), nullable=False, default="shop_owner")  # "shop_owner" | "admin"
     shop_name = Column(String(160), nullable=False, default="My Shop")
-    city = Column(String(80), nullable=False, default="Jaipur")
+    city = Column(String(80), nullable=False, default="Bengaluru")
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
     profile = relationship(
@@ -90,17 +90,17 @@ class ShopProfile(Base):
 
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     business_type = Column(String(100), nullable=False, default="Kirana & General Store")
-    monthly_bill = Column(Float, nullable=False, default=8500.0)
-    monthly_units = Column(Float, nullable=False, default=950.0)
-    roof_area_sqft = Column(Float, nullable=False, default=450.0)
+    monthly_bill = Column(Float, nullable=False, default=0.0)
+    monthly_units = Column(Float, nullable=False, default=0.0)
+    roof_area_sqft = Column(Float, nullable=False, default=300.0)
     operating_days = Column(Integer, nullable=False, default=30)
     open_hour = Column(Integer, nullable=False, default=8)
-    close_hour = Column(Integer, nullable=False, default=22)
-    tariff_type = Column(String(20), nullable=False, default="tod")  # "flat" | "tod"
-    normal_rate = Column(Float, nullable=False, default=7.5)
-    peak_rate = Column(Float, nullable=False, default=10.5)
-    fixed_charge = Column(Float, nullable=False, default=350.0)
-    duty_tax_pct = Column(Float, nullable=False, default=5.0)
+    close_hour = Column(Integer, nullable=False, default=21)
+    tariff_type = Column(String(20), nullable=False, default="flat")  # "flat" | "tod"
+    normal_rate = Column(Float, nullable=False, default=7.1)
+    peak_rate = Column(Float, nullable=False, default=7.1)
+    fixed_charge = Column(Float, nullable=False, default=235.0)
+    duty_tax_pct = Column(Float, nullable=False, default=9.0)
 
     user = relationship("User", back_populates="profile")
 
@@ -174,151 +174,40 @@ def get_session() -> Generator[Session, None, None]:
 
 
 # ---------------------------------------------------------------------------
-# Default seed data
+# Reference configuration catalogs (non-user platform metadata only)
 # ---------------------------------------------------------------------------
-DEFAULT_KIRANA_APPLIANCES: list[dict[str, Any]] = [
-    {
-        "name": "Visi-Cooler / Glass Door Fridge",
-        "watts": 350.0,
-        "quantity": 2,
-        "daily_hours": 24.0,
-        "peak_hours": 4.0,
-        "after_hours": 6.0,
-        "category": "refrigeration",
-    },
-    {
-        "name": "Deep Freezer (Ice Cream & Dairy)",
-        "watts": 280.0,
-        "quantity": 1,
-        "daily_hours": 24.0,
-        "peak_hours": 4.0,
-        "after_hours": 10.0,
-        "category": "refrigeration",
-    },
-    {
-        "name": "Old 1-Star Split AC (1.5 Ton)",
-        "watts": 1800.0,
-        "quantity": 1,
-        "daily_hours": 8.0,
-        "peak_hours": 4.0,
-        "after_hours": 0.0,
-        "category": "cooling",
-    },
-    {
-        "name": "Fluorescent Tube Lights",
-        "watts": 40.0,
-        "quantity": 8,
-        "daily_hours": 14.0,
-        "peak_hours": 4.0,
-        "after_hours": 0.0,
-        "category": "lighting",
-    },
-    {
-        "name": "Old Ceiling Fans",
-        "watts": 75.0,
-        "quantity": 4,
-        "daily_hours": 14.0,
-        "peak_hours": 4.0,
-        "after_hours": 0.0,
-        "category": "ventilation",
-    },
-    {
-        "name": "Shopfront Glow Signboard",
-        "watts": 150.0,
-        "quantity": 1,
-        "daily_hours": 10.0,
-        "peak_hours": 4.0,
-        "after_hours": 6.0,
-        "category": "lighting",
-    },
-    {
-        "name": "Billing POS & Weighing Scale",
-        "watts": 120.0,
-        "quantity": 1,
-        "daily_hours": 14.0,
-        "peak_hours": 4.0,
-        "after_hours": 0.0,
-        "category": "other",
-    },
-]
-
 DEFAULT_CITIES: list[dict[str, Any]] = [
-    {"name": "Jaipur", "peak_sun_hours": 5.2, "subsidy_info": "Commercial accelerated depreciation (40% Year 1); high solar irradiance."},
-    {"name": "Delhi", "peak_sun_hours": 4.8, "subsidy_info": "Delhi Solar Policy commercial net-metering + GBI incentives."},
-    {"name": "Mumbai", "peak_sun_hours": 4.6, "subsidy_info": "MSEDCL / Tata Power net-metering up to sanctioned load."},
-    {"name": "Bengaluru", "peak_sun_hours": 4.9, "subsidy_info": "BESCOM commercial rooftop net-metering supported."},
-    {"name": "Chennai", "peak_sun_hours": 5.0, "subsidy_info": "TANGEDCO commercial solar net-feed-in tariff available."},
-    {"name": "Pune", "peak_sun_hours": 5.1, "subsidy_info": "MSEDCL commercial rooftop net-metering + tax depreciation."},
-    {"name": "Ahmedabad", "peak_sun_hours": 5.3, "subsidy_info": "Gujarat Industrial/Commercial Solar Policy net-metering."},
-    {"name": "Hyderabad", "peak_sun_hours": 5.0, "subsidy_info": "TSSPDCL commercial net-metering supported."},
-    {"name": "Kolkata", "peak_sun_hours": 4.3, "subsidy_info": "CESC / WBSEDCL net-metering for >=1 kWp commercial systems."},
-    {"name": "Lucknow", "peak_sun_hours": 4.7, "subsidy_info": "UPNEDA commercial rooftop net-metering supported."},
+    {"name": "Bengaluru", "peak_sun_hours": 4.9, "subsidy_info": "BESCOM commercial rooftop net-metering (unverified rate cap — check Phase 1)."},
+    {"name": "Mysuru", "peak_sun_hours": 5.0, "subsidy_info": "CESC commercial rooftop net-metering (check Phase 1)."},
+    {"name": "Mangaluru", "peak_sun_hours": 4.6, "subsidy_info": "MESCOM commercial rooftop net-metering (check Phase 1)."},
+    {"name": "Hubballi-Dharwad", "peak_sun_hours": 5.1, "subsidy_info": "HESCOM commercial rooftop net-metering (check Phase 1)."},
+    {"name": "Kalaburagi", "peak_sun_hours": 5.3, "subsidy_info": "GESCOM commercial rooftop net-metering (check Phase 1)."},
+    {"name": "Jaipur", "peak_sun_hours": 5.2, "subsidy_info": "Commercial accelerated depreciation reference."},
+    {"name": "Delhi", "peak_sun_hours": 4.8, "subsidy_info": "Delhi Solar Policy commercial net-metering reference."},
+    {"name": "Mumbai", "peak_sun_hours": 4.6, "subsidy_info": "MSEDCL / Tata Power commercial net-metering reference."},
+    {"name": "Chennai", "peak_sun_hours": 5.0, "subsidy_info": "TNPDCL commercial solar reference."},
+    {"name": "Pune", "peak_sun_hours": 5.1, "subsidy_info": "MSEDCL commercial rooftop net-metering reference."},
+    {"name": "Hyderabad", "peak_sun_hours": 5.0, "subsidy_info": "TSSPDCL commercial net-metering reference."},
 ]
 
 DEFAULT_PRESETS: list[dict[str, Any]] = [
-    {"name": "Visi-Cooler (350W)", "watts": 350.0, "quantity": 1, "daily_hours": 24.0, "peak_hours": 4.0, "after_hours": 6.0, "category": "refrigeration"},
-    {"name": "Deep Freezer (280W)", "watts": 280.0, "quantity": 1, "daily_hours": 24.0, "peak_hours": 4.0, "after_hours": 10.0, "category": "refrigeration"},
-    {"name": "Old 1-Star Split AC (1800W)", "watts": 1800.0, "quantity": 1, "daily_hours": 8.0, "peak_hours": 4.0, "after_hours": 0.0, "category": "cooling"},
-    {"name": "5-Star Inverter AC (1250W)", "watts": 1250.0, "quantity": 1, "daily_hours": 8.0, "peak_hours": 4.0, "after_hours": 0.0, "category": "cooling"},
-    {"name": "Fluorescent Tube Light (40W)", "watts": 40.0, "quantity": 6, "daily_hours": 12.0, "peak_hours": 4.0, "after_hours": 0.0, "category": "lighting"},
-    {"name": "LED Tube Light (18W)", "watts": 18.0, "quantity": 6, "daily_hours": 12.0, "peak_hours": 4.0, "after_hours": 0.0, "category": "lighting"},
-    {"name": "Old Ceiling Fan (75W)", "watts": 75.0, "quantity": 4, "daily_hours": 12.0, "peak_hours": 4.0, "after_hours": 0.0, "category": "ventilation"},
-    {"name": "BLDC Ceiling Fan (32W)", "watts": 32.0, "quantity": 4, "daily_hours": 12.0, "peak_hours": 4.0, "after_hours": 0.0, "category": "ventilation"},
-    {"name": "Shopfront Glow Signboard (150W)", "watts": 150.0, "quantity": 1, "daily_hours": 10.0, "peak_hours": 4.0, "after_hours": 6.0, "category": "lighting"},
-    {"name": "Billing POS & Printer (120W)", "watts": 120.0, "quantity": 1, "daily_hours": 12.0, "peak_hours": 4.0, "after_hours": 0.0, "category": "other"},
+    {"name": "Visi-Cooler (240W)", "watts": 240.0, "quantity": 1, "daily_hours": 24.0, "peak_hours": 4.0, "after_hours": 10.0, "category": "Refrigeration"},
+    {"name": "Deep Freezer (220W)", "watts": 220.0, "quantity": 1, "daily_hours": 24.0, "peak_hours": 4.0, "after_hours": 10.0, "category": "Refrigeration"},
+    {"name": "1.5-Ton Split AC (Non-Inverter, 1650W)", "watts": 1650.0, "quantity": 1, "daily_hours": 9.0, "peak_hours": 3.5, "after_hours": 0.5, "category": "Cooling"},
+    {"name": "5-Star Inverter AC (1250W)", "watts": 1250.0, "quantity": 1, "daily_hours": 9.0, "peak_hours": 3.5, "after_hours": 0.0, "category": "Cooling"},
+    {"name": "Fluorescent Tube Light (40W)", "watts": 40.0, "quantity": 4, "daily_hours": 14.0, "peak_hours": 4.0, "after_hours": 0.0, "category": "Lighting"},
+    {"name": "LED Panel Light (18W)", "watts": 18.0, "quantity": 8, "daily_hours": 14.0, "peak_hours": 4.0, "after_hours": 0.0, "category": "Lighting"},
+    {"name": "Ceiling Fan (75W)", "watts": 75.0, "quantity": 4, "daily_hours": 13.0, "peak_hours": 4.0, "after_hours": 0.0, "category": "Ventilation"},
+    {"name": "BLDC Ceiling Fan (32W)", "watts": 32.0, "quantity": 4, "daily_hours": 13.0, "peak_hours": 4.0, "after_hours": 0.0, "category": "Ventilation"},
+    {"name": "Illuminated Glow-Sign Board (180W)", "watts": 180.0, "quantity": 1, "daily_hours": 12.0, "peak_hours": 4.0, "after_hours": 6.0, "category": "Signage"},
+    {"name": "Billing POS & Printer (160W)", "watts": 160.0, "quantity": 1, "daily_hours": 14.0, "peak_hours": 4.0, "after_hours": 0.0, "category": "IT & Billing"},
 ]
 
 
 def init_db() -> None:
-    """Create all tables if missing and seed initial admin, demo shop, and system configs."""
+    """Create tables if missing and seed platform reference catalogs (never demo users)."""
     Base.metadata.create_all(bind=engine)
     with get_session() as session:
-        # 1. Seed admin account
-        admin = session.execute(select(User).where(User.username == "admin")).scalar_one_or_none()
-        if admin is None:
-            admin = User(
-                username="admin",
-                password_hash=hash_password("admin123"),
-                role="admin",
-                shop_name="WattWise Platform Admin",
-                city="Bengaluru",
-            )
-            session.add(admin)
-
-        # 2. Seed demo kirana shop account
-        demo = session.execute(select(User).where(User.username == "kirana_demo")).scalar_one_or_none()
-        if demo is None:
-            demo = User(
-                username="kirana_demo",
-                password_hash=hash_password("demo123"),
-                role="shop_owner",
-                shop_name="Sharma Kirana & General Store",
-                city="Jaipur",
-            )
-            session.add(demo)
-            session.flush()
-
-            session.add(
-                ShopProfile(
-                    user_id=demo.id,
-                    business_type="Kirana & General Store",
-                    monthly_bill=8500.0,
-                    monthly_units=950.0,
-                    roof_area_sqft=450.0,
-                    operating_days=30,
-                    open_hour=8,
-                    close_hour=22,
-                    tariff_type="tod",
-                    normal_rate=7.5,
-                    peak_rate=10.5,
-                    fixed_charge=350.0,
-                    duty_tax_pct=5.0,
-                )
-            )
-            for item in DEFAULT_KIRANA_APPLIANCES:
-                session.add(Appliance(user_id=demo.id, **item))
-
-        # 3. Seed city solar yields if empty
         existing_cities = session.execute(
             select(SystemConfig).where(SystemConfig.config_type == "city_solar_yield")
         ).scalars().all()
@@ -333,7 +222,6 @@ def init_db() -> None:
                     )
                 )
 
-        # 4. Seed default appliance presets if empty
         existing_presets = session.execute(
             select(SystemConfig).where(SystemConfig.config_type == "appliance_preset")
         ).scalars().all()
@@ -370,15 +258,69 @@ def get_user_by_id(user_id: int) -> User | None:
         return session.execute(select(User).where(User.id == user_id)).scalar_one_or_none()
 
 
+def has_admin_account() -> bool:
+    """Return True if at least one administrator account exists."""
+    with get_session() as session:
+        row = session.execute(select(User.id).where(User.role == "admin").limit(1)).scalar_one_or_none()
+        return row is not None
+
+
+def authenticate_user(username: str, password: str) -> User | None:
+    """Validate credentials against the database and return User or None."""
+    user = get_user_by_username(username)
+    if user is None or not verify_password(password, user.password_hash):
+        return None
+    return user
+
+
+def create_admin_user(username: str, password: str, city: str = "Bengaluru") -> User:
+    """Create a real administrator account from an explicit non-default password."""
+    clean_username = username.strip().lower()
+    if len(clean_username) < 3:
+        raise ValueError("Admin username must be at least 3 characters.")
+    if len(password) < 8:
+        raise ValueError("Admin password must be at least 8 characters.")
+
+    with get_session() as session:
+        existing = session.execute(select(User).where(User.username == clean_username)).scalar_one_or_none()
+        if existing is not None:
+            raise ValueError(f"Username '{clean_username}' is already taken.")
+        user = User(
+            username=clean_username,
+            password_hash=hash_password(password),
+            role="admin",
+            shop_name="WattWise Administrator",
+            city=city.strip() or "Bengaluru",
+        )
+        session.add(user)
+        session.flush()
+        return user
+
+
 def create_shop_user(
     username: str,
     password: str,
     shop_name: str,
     city: str,
     business_type: str = "Kirana & General Store",
+    template_name: str | None = None,
 ) -> User:
-    """Register a new shop_owner with a default profile and starter appliances."""
+    """Register a real shop_owner account, optionally initialized from a data/sample_*.csv template."""
     clean_username = username.strip().lower()
+    if len(clean_username) < 3:
+        raise ValueError("Username must be at least 3 characters.")
+    if len(password) < 6:
+        raise ValueError("Password must be at least 6 characters.")
+
+    template_data: dict[str, Any] | None = None
+    if template_name and template_name != "Start Blank":
+        from calc.catalog import load_sample_presets
+
+        presets = load_sample_presets()
+        if template_name not in presets:
+            raise ValueError(f"Unknown shop template: {template_name!r}")
+        template_data = presets[template_name]
+
     with get_session() as session:
         existing = session.execute(select(User).where(User.username == clean_username)).scalar_one_or_none()
         if existing is not None:
@@ -389,32 +331,61 @@ def create_shop_user(
             password_hash=hash_password(password),
             role="shop_owner",
             shop_name=shop_name.strip() or "My Shop",
-            city=city.strip() or "Jaipur",
+            city=city.strip() or "Bengaluru",
         )
         session.add(user)
         session.flush()
 
-        session.add(
-            ShopProfile(
-                user_id=user.id,
-                business_type=business_type,
-                monthly_bill=6500.0,
-                monthly_units=750.0,
-                roof_area_sqft=350.0,
-                operating_days=30,
-                open_hour=9,
-                close_hour=21,
-                tariff_type="tod",
-                normal_rate=7.5,
-                peak_rate=10.0,
-                fixed_charge=300.0,
-                duty_tax_pct=5.0,
+        if template_data is not None:
+            is_tod = template_data["tariff_mode"] == "tod"
+            session.add(
+                ShopProfile(
+                    user_id=user.id,
+                    business_type=business_type or template_data["business_type"],
+                    monthly_bill=float(template_data["bill_rs"]),
+                    monthly_units=float(template_data["bill_kwh"]),
+                    roof_area_sqft=float(template_data["roof_area_sqft"]),
+                    operating_days=int(template_data["operating_days"]),
+                    open_hour=int(template_data["open_hour"]),
+                    close_hour=int(template_data["close_hour"]),
+                    tariff_type="tod" if is_tod else "flat",
+                    normal_rate=float(template_data["normal_rate_rs"] if is_tod else template_data["flat_rate_rs"]),
+                    peak_rate=float(template_data["peak_rate_rs"] if is_tod else template_data["flat_rate_rs"]),
+                    fixed_charge=float(template_data["fixed_charge_rs"]),
+                    duty_tax_pct=float(template_data.get("duty_tax_pct", template_data.get("duty_pct", 9.0))),
+                )
             )
-        )
-        # Starter 3 appliances so charts render immediately
-        starter = DEFAULT_KIRANA_APPLIANCES[:3]
-        for item in starter:
-            session.add(Appliance(user_id=user.id, **item))
+            for _, row in template_data["appliances_df"].iterrows():
+                session.add(
+                    Appliance(
+                        user_id=user.id,
+                        name=str(row["name"]),
+                        watts=float(row["watts"]),
+                        quantity=int(row["qty"]),
+                        daily_hours=float(row["hours_per_day"]),
+                        peak_hours=float(row["peak_hours"]),
+                        after_hours=float(row["after_hours"]),
+                        category=str(row["category"]),
+                    )
+                )
+        else:
+            session.add(
+                ShopProfile(
+                    user_id=user.id,
+                    business_type=business_type,
+                    monthly_bill=0.0,
+                    monthly_units=0.0,
+                    roof_area_sqft=300.0,
+                    operating_days=30,
+                    open_hour=8,
+                    close_hour=21,
+                    tariff_type="flat",
+                    normal_rate=7.1,
+                    peak_rate=7.1,
+                    fixed_charge=235.0,
+                    duty_tax_pct=9.0,
+                )
+            )
         return user
 
 
