@@ -18,9 +18,16 @@ st.set_page_config(
 )
 
 
-def main() -> None:
-    """Initialize SQLite DB, apply Dark/White theme, and route by auth role."""
+@st.cache_resource(show_spinner=False)
+def _ensure_db_initialized() -> bool:
+    """Run schema creation & seeding once per server process."""
     init_db()
+    return True
+
+
+def main() -> None:
+    """Initialize SQLite DB once, apply Dark/White theme, and route by auth role."""
+    _ensure_db_initialized()
     inject_theme_css()
 
     auth_user = get_current_user()

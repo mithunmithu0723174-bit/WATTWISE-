@@ -15,14 +15,22 @@ def get_theme_mode() -> str:
     return str(st.session_state["theme_mode"])
 
 
+def _sync_theme_from_widget(widget_key: str) -> None:
+    """Sync toggle state into persistent theme_mode without an extra rerun."""
+    is_dark = bool(st.session_state.get(widget_key, True))
+    st.session_state["theme_mode"] = "dark" if is_dark else "light"
+
+
 def render_theme_toggle(key: str = "theme_toggle_sidebar") -> None:
-    """Render a Dark / White Mode toggle switch."""
+    """Render a Dark / White Mode toggle switch (single-pass, no double rerun)."""
     is_dark = get_theme_mode() == "dark"
-    new_dark = st.toggle("Dark Mode", value=is_dark, key=key)
-    new_mode = "dark" if new_dark else "light"
-    if new_mode != get_theme_mode():
-        st.session_state["theme_mode"] = new_mode
-        st.rerun()
+    st.toggle(
+        "Dark Mode",
+        value=is_dark,
+        key=key,
+        on_change=_sync_theme_from_widget,
+        args=(key,),
+    )
 
 
 def get_palette() -> dict[str, str]:
