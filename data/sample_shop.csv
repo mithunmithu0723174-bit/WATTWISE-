@@ -1,0 +1,13 @@
+name,watts,qty,hours_per_day,peak_hours,after_hours,category
+Deep Freezer 1 (Ice Cream 300L),220,1,24,4,10,Refrigeration
+Deep Freezer 2 (Dairy & Frozen 400L),280,1,24,4,10,Refrigeration
+Chest Freezer (Curd & Paneer 250L),190,1,24,4,10,Refrigeration
+Bottle Cooler (Visi Cooler 350L),240,1,24,4,10,Refrigeration
+1.5-Ton Split AC (Non-Inverter),1650,1,9,3.5,0.5,Cooling
+Ceiling Fans (Standard 75W),75,4,13,4,0,Cooling
+LED Panel Lights (18W),18,8,14,4,0,Lighting
+Fluorescent Tube Lights (40W Old),40,4,15,4,1,Lighting
+Billing PC & Thermal Printer,160,1,15,4,1,IT & Billing
+Water Pump (0.5 HP),375,1,1.5,1,0,Utility
+Illuminated Glow-Sign Board,200,1,11,4,7,Signage
+CCTV DVR & Wi-Fi Router,55,1,24,4,10,IT & Billing

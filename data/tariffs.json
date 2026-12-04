@@ -1,0 +1,294 @@
+{
+  "schema_version": "1.0",
+  "currency": "INR",
+  "currency_symbol": "₹",
+  "is_approximate": true,
+  "tariff_cycle": "FY 2024-25 to FY 2026-27 (indicative reference values)",
+  "disclaimer": "ALL VALUES ARE APPROXIMATE illustrative LT Commercial tariff benchmarks compiled from published State Electricity Regulatory Commission (SERC) and DISCOM tariff orders. Actual monthly bills also depend on sanctioned load slab, municipal/rural sub-category, Fuel Adjustment Charges (FAC/FPPCA), Power Factor penalties/incentives, meter rent, and state Electricity Duty. Always verify against your latest utility bill.",
+  "states": {
+    "maharashtra": {
+      "state_name": "Maharashtra",
+      "utility": "MSEDCL (Mahavitaran)",
+      "regulator": "Maharashtra Electricity Regulatory Commission (MERC)",
+      "tariff_category": "LT-II (Non-Residential / Commercial)",
+      "is_approximate": true,
+      "statutory_levies_note": "Approximate additional levies: ~21% commercial Electricity Duty, variable Fuel Adjustment Charge (FAC), and ~₹60/month meter rent where applicable.",
+      "sources": [
+        {
+          "title": "MSEDCL Official Tariff Details Portal (MERC MYT Orders, LT-II Commercial Schedule)",
+          "url": "https://www.mahadiscom.in/consumer/tariff-details/"
+        },
+        {
+          "title": "MSEDCL Commercial Circulars",
+          "url": "https://www.mahadiscom.in/en/commercial-circulars-2/"
+        },
+        {
+          "title": "Maharashtra Electricity Regulatory Commission (MERC)",
+          "url": "https://www.merc.gov.in"
+        }
+      ],
+      "flat": {
+        "label": "LT-II (A) Flat Commercial (0 - 20 kW)",
+        "is_approximate": true,
+        "energy_charge_inr_per_kwh": 10.11,
+        "base_energy_inr_per_kwh": 8.51,
+        "wheeling_charge_inr_per_kwh": 1.60,
+        "fixed_charge_inr": 540.0,
+        "fixed_charge_basis": "per_month_connection",
+        "notes": "Approximate combined rate = ~₹8.51/kWh energy + ~₹1.60/kWh wheeling = ~₹10.11/kWh; fixed charge ~₹475-₹540/month per connection depending on tariff order year and sub-slab."
+      },
+      "tod": {
+        "label": "LT-II Commercial Time-of-Day (ToD / Smart Meter Framework)",
+        "is_approximate": true,
+        "applicability": "Compulsory for LT-II (B)/(C) >20 kW and smart-metered ToD LT commercial connections under MERC MYT framework.",
+        "base_energy_inr_per_kwh": 8.15,
+        "base_energy_component_inr_per_kwh": 6.05,
+        "wheeling_charge_inr_per_kwh": 2.10,
+        "fixed_charge_inr": 300.0,
+        "fixed_charge_range_inr": [300.0, 550.0],
+        "fixed_charge_basis": "per_kw_per_month",
+        "peak_hours": ["17:00-24:00"],
+        "off_peak_hours": ["09:00-17:00"],
+        "normal_hours": ["00:00-09:00"],
+        "peak_rate_inr_per_kwh": 9.78,
+        "off_peak_rate_inr_per_kwh": 6.93,
+        "normal_rate_inr_per_kwh": 8.15,
+        "slots": [
+          {
+            "name": "Night Normal",
+            "type": "normal",
+            "start": "00:00",
+            "end": "06:00",
+            "hours": 6,
+            "multiplier": 1.0,
+            "adder_inr_per_kwh": 0.0,
+            "effective_rate_inr_per_kwh": 8.15,
+            "notes": "Recent MERC MYT review orders phased out night rebates to shift loads to daytime solar hours."
+          },
+          {
+            "name": "Morning Normal",
+            "type": "normal",
+            "start": "06:00",
+            "end": "09:00",
+            "hours": 3,
+            "multiplier": 1.0,
+            "adder_inr_per_kwh": 0.0,
+            "effective_rate_inr_per_kwh": 8.15,
+            "notes": "Standard base + wheeling rate."
+          },
+          {
+            "name": "Daytime Solar Off-Peak Rebate",
+            "type": "off_peak",
+            "start": "09:00",
+            "end": "17:00",
+            "hours": 8,
+            "multiplier": 0.85,
+            "adder_inr_per_kwh": 0.0,
+            "effective_rate_inr_per_kwh": 6.93,
+            "notes": "Approximate 15% solar-hour rebate (Apr-Sep); winter rebate (Oct-Mar) reaches ~25% (~₹6.11/kWh)."
+          },
+          {
+            "name": "Evening Peak Surcharge",
+            "type": "peak",
+            "start": "17:00",
+            "end": "24:00",
+            "hours": 7,
+            "multiplier": 1.2,
+            "adder_inr_per_kwh": 0.0,
+            "effective_rate_inr_per_kwh": 9.78,
+            "notes": "Approximate +20% ToD surcharge on energy charge during evening peak."
+          }
+        ],
+        "notes": "Approximate LT-II(B) base (~₹6.05/kWh) + wheeling (~₹2.10/kWh) = ~₹8.15/kWh; fixed/demand charge varies ₹300-₹550/kW or kVA/month across MYT years. If LT-II(A) <20 kW opts into smart ToD, apply +20% peak / -15% to -25% solar rebate on base rate."
+      }
+    },
+    "karnataka": {
+      "state_name": "Karnataka",
+      "utility": "BESCOM (Bangalore Electricity Supply Company)",
+      "regulator": "Karnataka Electricity Regulatory Commission (KERC)",
+      "tariff_category": "LT-3 (Commercial)",
+      "is_approximate": true,
+      "statutory_levies_note": "Approximate additional levies: 9% Electricity Tax on fixed + energy charges, plus periodic Fuel & Power Purchase Cost Adjustment (FPPCA).",
+      "sources": [
+        {
+          "title": "BESCOM Official Tariff Portal (LT-3 Commercial)",
+          "url": "https://bescom.karnataka.gov.in"
+        },
+        {
+          "title": "Karnataka Electricity Regulatory Commission (KERC) Tariff Orders",
+          "url": "https://kerc.karnataka.gov.in"
+        }
+      ],
+      "flat": {
+        "label": "LT-3(a) Flat Commercial",
+        "is_approximate": true,
+        "energy_charge_inr_per_kwh": 7.10,
+        "energy_charge_range_inr_per_kwh": [6.80, 8.00],
+        "fixed_charge_inr": 235.0,
+        "fixed_charge_range_inr": [215.0, 235.0],
+        "fixed_charge_basis": "per_kw_per_month",
+        "notes": "Approximate FY 2025-26 KERC review order flat commercial rate ~₹7.10/kWh and ~₹235/kW/month fixed charge (varies ₹215-₹235/kW across recent cycles and Demand-Based Tariff options)."
+      },
+      "tod": {
+        "label": "BESCOM Commercial Time-of-Day (ToD Reference)",
+        "is_approximate": true,
+        "applicability": "KERC ToD surcharge/incentive structure (mandatory for HT commercial; indicative benchmark for smart-metered LT commercial demand-based connections).",
+        "base_energy_inr_per_kwh": 7.10,
+        "fixed_charge_inr": 235.0,
+        "fixed_charge_basis": "per_kw_per_month",
+        "peak_hours": ["06:00-09:00", "18:00-22:00"],
+        "off_peak_hours": ["22:00-06:00"],
+        "normal_hours": ["09:00-18:00"],
+        "peak_rate_inr_per_kwh": 8.35,
+        "off_peak_rate_inr_per_kwh": 6.10,
+        "normal_rate_inr_per_kwh": 7.10,
+        "slots": [
+          {
+            "name": "Morning Peak",
+            "type": "peak",
+            "start": "06:00",
+            "end": "09:00",
+            "hours": 3,
+            "multiplier": 1.0,
+            "adder_inr_per_kwh": 1.0,
+            "effective_rate_inr_per_kwh": 8.10,
+            "notes": "Approximate +₹1.00/kWh (+100 paise) morning peak adder within KERC 100-150 paise range."
+          },
+          {
+            "name": "Daytime Normal",
+            "type": "normal",
+            "start": "09:00",
+            "end": "18:00",
+            "hours": 9,
+            "multiplier": 1.0,
+            "adder_inr_per_kwh": 0.0,
+            "effective_rate_inr_per_kwh": 7.10,
+            "notes": "Standard base commercial energy rate."
+          },
+          {
+            "name": "Evening Peak",
+            "type": "peak",
+            "start": "18:00",
+            "end": "22:00",
+            "hours": 4,
+            "multiplier": 1.0,
+            "adder_inr_per_kwh": 1.25,
+            "effective_rate_inr_per_kwh": 8.35,
+            "notes": "Approximate +₹1.25/kWh (+125 paise) evening peak adder within KERC 100-150 paise range."
+          },
+          {
+            "name": "Night Off-Peak Incentive",
+            "type": "off_peak",
+            "start": "22:00",
+            "end": "06:00",
+            "hours": 8,
+            "multiplier": 1.0,
+            "adder_inr_per_kwh": -1.0,
+            "effective_rate_inr_per_kwh": 6.10,
+            "notes": "Approximate -₹1.00/kWh night incentive (KERC special night incentive range ₹1.00-₹2.00/kWh)."
+          }
+        ],
+        "notes": "Standard LT-3 shops without ToD meters pay the flat ~₹7.10/kWh rate; ToD values illustrate peak/night load-shifting impact under KERC ToD norms."
+      }
+    },
+    "tamil_nadu": {
+      "state_name": "Tamil Nadu",
+      "utility": "TNPDCL / TANGEDCO",
+      "regulator": "Tamil Nadu Electricity Regulatory Commission (TNERC)",
+      "tariff_category": "LT-V (Commercial / General Purpose)",
+      "is_approximate": true,
+      "statutory_levies_note": "Approximate additional levies: ~5% Electricity Tax on energy charges plus periodic fuel surcharge adjustments if notified.",
+      "sources": [
+        {
+          "title": "Tamil Nadu Power Distribution Corporation (TNPDCL) Tariff Orders",
+          "url": "https://www.tnpdcl.org"
+        },
+        {
+          "title": "Tamil Nadu Electricity Regulatory Commission (TNERC)",
+          "url": "https://www.tnerc.gov.in"
+        }
+      ],
+      "flat": {
+        "label": "LT-V Commercial Slab Tariff",
+        "is_approximate": true,
+        "energy_charge_inr_per_kwh": 10.45,
+        "slabs": [
+          {
+            "min_kwh": 0,
+            "max_kwh": 100,
+            "rate_inr_per_kwh": 6.65
+          },
+          {
+            "min_kwh": 101,
+            "max_kwh": null,
+            "rate_inr_per_kwh": 10.45
+          }
+        ],
+        "fixed_charge_inr": 110.0,
+        "fixed_charge_basis": "per_kw_per_month",
+        "notes": "Approximate LT-V rate (up to 50 kW sanctioned load: fixed ~₹110/kW/month; >50-112 kW ~₹332/kW/month). Shops consuming >100 units/cycle pay ~₹10.45/kWh."
+      },
+      "tod": {
+        "label": "LT-V Commercial Time-of-Day (ToD)",
+        "is_approximate": true,
+        "applicability": "Applicable to ToD-metered LT-V commercial services under TNERC Tariff Orders.",
+        "base_energy_inr_per_kwh": 10.45,
+        "fixed_charge_inr": 110.0,
+        "fixed_charge_basis": "per_kw_per_month",
+        "peak_hours": ["06:00-09:00", "18:00-22:00"],
+        "off_peak_hours": ["22:00-06:00"],
+        "normal_hours": ["09:00-18:00"],
+        "peak_rate_inr_per_kwh": 13.06,
+        "off_peak_rate_inr_per_kwh": 9.93,
+        "normal_rate_inr_per_kwh": 10.45,
+        "slots": [
+          {
+            "name": "Morning Peak",
+            "type": "peak",
+            "start": "06:00",
+            "end": "09:00",
+            "hours": 3,
+            "multiplier": 1.25,
+            "adder_inr_per_kwh": 0.0,
+            "effective_rate_inr_per_kwh": 13.06,
+            "notes": "Approximate +25% peak surcharge over LT-V base energy rate (some circulars extend morning peak to 10:00)."
+          },
+          {
+            "name": "Daytime Normal",
+            "type": "normal",
+            "start": "09:00",
+            "end": "18:00",
+            "hours": 9,
+            "multiplier": 1.0,
+            "adder_inr_per_kwh": 0.0,
+            "effective_rate_inr_per_kwh": 10.45,
+            "notes": "Standard LT-V energy rate (>100 units slab)."
+          },
+          {
+            "name": "Evening Peak",
+            "type": "peak",
+            "start": "18:00",
+            "end": "22:00",
+            "hours": 4,
+            "multiplier": 1.25,
+            "adder_inr_per_kwh": 0.0,
+            "effective_rate_inr_per_kwh": 13.06,
+            "notes": "Approximate +25% evening peak surcharge over LT-V base energy rate."
+          },
+          {
+            "name": "Night Off-Peak Incentive",
+            "type": "off_peak",
+            "start": "22:00",
+            "end": "06:00",
+            "hours": 8,
+            "multiplier": 0.95,
+            "adder_inr_per_kwh": 0.0,
+            "effective_rate_inr_per_kwh": 9.93,
+            "notes": "Approximate -5% night off-peak rebate."
+          }
+        ],
+        "notes": "Provisional adjustment charges may apply where ToD meter installation is pending under TNERC rules."
+      }
+    }
+  }
+}
