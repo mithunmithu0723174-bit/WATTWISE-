@@ -7,33 +7,34 @@ and handle empty or partial inputs gracefully.
 
 from __future__ import annotations
 
+import html
 from typing import Any, Iterable
 
 import pandas as pd
 import plotly.graph_objects as go
 
-# Accessible, high-contrast palette tuned for light & dark Streamlit themes
+# Brand palette: Jet Black (#09090B), Cerulean Blue (#0EA5E9 / #007BA7), Neon Rose (#FF2E93)
 PALETTE = {
-    "teal": "#0F766E",
-    "teal_light": "#14B8A6",
-    "amber": "#D97706",
-    "amber_light": "#F59E0B",
-    "coral": "#DC2626",
-    "coral_soft": "#EF4444",
-    "navy": "#1E293B",
+    "teal": "#0EA5E9",         # Cerulean Blue primary
+    "teal_light": "#38BDF8",   # Light Cerulean
+    "amber": "#F43F5E",        # Rose-Amber warning
+    "amber_light": "#FB7185",
+    "coral": "#FF2E93",        # Neon Rose accent / high severity
+    "coral_soft": "#FF2E93",
+    "navy": "#09090B",         # Jet Black
     "slate": "#64748B",
-    "sky": "#0284C7",
-    "purple": "#7C3AED",
-    "muted": "#CBD5E1",
+    "sky": "#007BA7",          # Deep Cerulean Blue
+    "purple": "#A855F7",
+    "muted": "#94A3B8",
 }
 
 CATEGORY_COLORS = [
     PALETTE["teal"],
-    PALETTE["amber"],
+    PALETTE["coral"],
     PALETTE["sky"],
-    PALETTE["coral_soft"],
-    PALETTE["purple"],
     PALETTE["teal_light"],
+    PALETTE["purple"],
+    PALETTE["amber_light"],
     PALETTE["slate"],
 ]
 
@@ -191,7 +192,7 @@ def consumption_pie_chart(
     center_text = format_inr(total_cost) if metric == "cost" and total_cost > 0 else f"{total_kwh:.0f} kWh"
 
     hover_lines = [
-        f"<b>{row[label_col]}</b><br>{format_inr(row['_cost'])}/mo<br>{row['_kwh']:.1f} kWh/mo"
+        f"<b>{html.escape(str(row[label_col]))}</b><br>{format_inr(row['_cost'])}/mo<br>{row['_kwh']:.1f} kWh/mo"
         for _, row in grouped.iterrows()
     ]
 

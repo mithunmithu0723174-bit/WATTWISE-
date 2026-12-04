@@ -7,3 +7,8 @@
 - Treat all user input (names, CSVs, bill images, chat messages) as untrusted.
 - Add tests for every fix and feature. Do not remove working features without asking.
 - Explain changes in simple English.
+
+## Product & Delivery Standards
+- Real-world orientation only: do not create demo users, seeded demo logins, or default passwords.
+- English-only UI and AI responses (simple, clear English; do not use Kannada).
+- Brand palette: Jet Black (`#09090B`), Cerulean Blue (`#0EA5E9` / `#007BA7`), and Neon Rose (`#FF2E93`) across Dark and Light modes.

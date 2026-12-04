@@ -19,7 +19,13 @@ from database import (
     upsert_appliance_preset,
     upsert_city_solar_yield,
 )
-from theme import get_palette, render_theme_toggle
+from theme import (
+    get_palette,
+    kpi_card_html,
+    render_theme_toggle,
+    section_header_html,
+    sidebar_profile_html,
+)
 
 
 def _bump_cache() -> None:
@@ -61,31 +67,20 @@ def _load_admin_bundle(cache_epoch: int) -> dict[str, Any]:
     }
 
 
-def _svg_header(icon_svg: str, title: str, subtitle: str) -> None:
-    st.markdown(
-        f"""
-        <div class="ww-section-header">
-            <div class="ww-section-icon">{icon_svg}</div>
-            <div>
-                <h2>{title}</h2>
-                <p>{subtitle}</p>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+def _section_header_html(icon_key: str, title: str, subtitle: str) -> str:
+    return section_header_html(icon_key, title, subtitle)
+
+
+def _svg_header(icon_key: str, title: str, subtitle: str) -> None:
+    st.markdown(_section_header_html(icon_key, title, subtitle), unsafe_allow_html=True)
 
 
 def _kpi_card(label: str, value: str, delta: str = "", tone: str = "default", accent: str = "cerulean") -> str:
-    delta_html = f'<div class="ww-kpi-delta ww-tone-{tone}">{delta}</div>' if delta else ""
-    accent_cls = " ww-accent-rose" if accent == "rose" else ""
-    return (
-        f'<div class="ww-kpi-card{accent_cls}">'
-        f'<div class="ww-kpi-label">{label}</div>'
-        f'<div class="ww-kpi-value">{value}</div>'
-        f'{delta_html}'
-        f'</div>'
-    )
+    return kpi_card_html(label, value, delta=delta, tone=tone, accent=accent)
+
+
+def _sidebar_profile_html(display_name: str, meta_text: str) -> str:
+    return sidebar_profile_html("WattWise Admin", display_name, meta_text, avatar_text="AD")
 
 
 def render_admin_portal(auth_user: dict[str, Any]) -> None:
@@ -108,21 +103,7 @@ def render_admin_portal(auth_user: dict[str, Any]) -> None:
 
     with st.sidebar:
         st.markdown(
-            f"""
-            <div class="ww-sidebar-brand">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="{p['cerulean']}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-                </svg>
-                <span>WattWise Admin</span>
-            </div>
-            <div class="ww-sidebar-profile">
-                <div class="ww-avatar">AD</div>
-                <div>
-                    <div class="ww-profile-name">Platform Administrator</div>
-                    <div class="ww-profile-meta">{auth_user.get('city', 'HQ')} &bull; Master Control</div>
-                </div>
-            </div>
-            """,
+            _sidebar_profile_html("Platform Administrator", f"{auth_user.get('city', 'HQ')} • Master Control"),
             unsafe_allow_html=True,
         )
 
@@ -170,7 +151,7 @@ def _render_platform_overview(
     p: dict[str, str],
 ) -> None:
     _svg_header(
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>',
+        "grid",
         "Platform Overview",
         "Aggregate electricity analytics and savings identified across all registered retail shops.",
     )
@@ -228,7 +209,7 @@ def _render_platform_overview(
 
 def _render_shops_directory(shops_df: pd.DataFrame) -> None:
     _svg_header(
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+        "users",
         "Registered Shops Directory",
         "Search and filter all onboarded shops, connected loads, monthly bills, and waste findings.",
     )
@@ -238,7 +219,7 @@ def _render_shops_directory(shops_df: pd.DataFrame) -> None:
         return
 
     f1, f2, f3 = st.columns([2, 1, 1])
-    search_q = f1.text_input("Search shop name or username", placeholder="e.g. Sharma or kirana_demo")
+    search_q = f1.text_input("Search shop name or username", placeholder="e.g. Lakshmi or provision_store")
     city_filter = f2.multiselect("Filter by City", options=sorted(shops_df["City"].unique()))
     btype_filter = f3.multiselect("Filter by Business Type", options=sorted(shops_df["Business Type"].unique()))
 
@@ -270,7 +251,7 @@ def _render_shops_directory(shops_df: pd.DataFrame) -> None:
 
 def _render_master_config(cities_list: list[dict[str, Any]], presets: list[dict[str, Any]]) -> None:
     _svg_header(
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+        "settings",
         "Tariff & Solar Master Configuration",
         "Manage city solar yield multipliers, policy notes, and default appliance templates used across the platform.",
     )

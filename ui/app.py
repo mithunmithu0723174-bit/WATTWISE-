@@ -6,9 +6,7 @@ Run from repository root:
 
 from __future__ import annotations
 
-import html
 import inspect
-import json
 import os
 import sys
 from pathlib import Path
@@ -24,6 +22,12 @@ if str(_REPO_ROOT) not in sys.path:
 
 from ai.explain import DEFAULT_GEMINI_MODEL, explain_with_metadata  # noqa: E402
 from ai.ocr import extract_bill_data  # noqa: E402
+from calc.catalog import (  # noqa: E402
+    MAX_UPLOAD_BYTES,
+    load_sample_presets,
+    load_tariffs_catalog,
+    sanitize_spreadsheet_text,
+)
 from calc.consumption import (  # noqa: E402
     calibrate,
     estimate_consumption,
@@ -42,6 +46,7 @@ from calc.tariffs import (  # noqa: E402
     resolve_escom_for_district,
 )
 from calc.waste import detect_waste  # noqa: E402
+from theme import esc as _h, inject_theme_css, render_theme_toggle  # noqa: E402
 
 try:
     from ui import charts  # noqa: E402
@@ -49,11 +54,8 @@ except ImportError:
     import charts  # type: ignore  # noqa: E402
 
 # ---------------------------------------------------------------------------
-# Shared paths, schemas & data loaders (backed by data/ and calc/)
+# Shared schema & constants (backed by data/ and calc/)
 # ---------------------------------------------------------------------------
-
-DATA_DIR = _REPO_ROOT / "data"
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB upload cap for untrusted bills/CSVs
 
 APPLIANCE_COLUMNS = [
     "name",
@@ -116,119 +118,7 @@ DEFAULT_CONSTANTS: dict[str, float] = {
     "grid_co2_kg_per_kwh": 0.82,
 }
 
-_PRESET_SPECS: dict[str, dict[str, Any]] = {
-    "Sample Grocery Shop": {
-        "csv_file": "sample_shop.csv",
-        "business_type": "Kirana / Grocery",
-        "city": "Bengaluru",
-        "district": "Bengaluru Urban",
-        "state_key": "karnataka",
-        "tariff_mode": "flat",
-        "sanctioned_load_kw": 5.0,
-        "billing_month": "2026-11",
-        "fppca_rs_per_kwh": 0.0,
-        "tax_base": "energy_and_fixed",
-        "demand_based_optional": False,
-        "rural_panchayat_rebate": False,
-        "other_adjustments_rs": 0.0,
-        "bill_rs": 13273.0,
-        "bill_kwh": 1559.0,
-        "duty_pct": 9.0,
-        "open_hour": 7,
-        "close_hour": 21,
-        "operating_days": 30,
-        "roof_area_sqft": 320.0,
-    },
-    "Sample Cafe": {
-        "csv_file": "sample_cafe.csv",
-        "business_type": "Bakery / Tea & Snacks Cafe",
-        "city": "Pune",
-        "state_key": "maharashtra",
-        "tariff_mode": "tod",
-        "bill_rs": 20500.0,
-        "bill_kwh": 2165.0,
-        "duty_pct": 16.0,
-        "open_hour": 7,
-        "close_hour": 22,
-        "operating_days": 30,
-        "roof_area_sqft": 400.0,
-    },
-    "Sample Salon": {
-        "csv_file": "sample_salon.csv",
-        "business_type": "Salon / Beauty Parlour",
-        "city": "Chennai",
-        "state_key": "tamil_nadu",
-        "tariff_mode": "flat",
-        "bill_rs": 17500.0,
-        "bill_kwh": 1587.0,
-        "duty_pct": 5.0,
-        "open_hour": 10,
-        "close_hour": 21,
-        "operating_days": 30,
-        "roof_area_sqft": 280.0,
-    },
-}
-
-
-# ---------------------------------------------------------------------------
-# Security & sanitization helpers
-# ---------------------------------------------------------------------------
-
-def _h(value: Any) -> str:
-    """Escape untrusted strings before rendering inside HTML cards."""
-    return html.escape(str(value if value is not None else ""), quote=True)
-
-
-def _safe_text(value: Any) -> str:
-    """Neutralize leading spreadsheet formula characters in untrusted strings."""
-    text = str(value if value is not None else "").strip()
-    if text and text[0] in ("=", "+", "-", "@"):
-        return "'" + text
-    return text
-
-
-def load_tariffs_catalog() -> dict[str, Any]:
-    """Load commercial tariff reference data from data/tariffs.json."""
-    tariff_path = DATA_DIR / "tariffs.json"
-    with tariff_path.open("r", encoding="utf-8") as fh:
-        data = json.load(fh)
-    if not isinstance(data, dict) or "states" not in data:
-        raise ValueError("data/tariffs.json is missing required 'states' mapping")
-    return data
-
-
-def load_sample_presets() -> dict[str, dict[str, Any]]:
-    """Load shop presets directly from data/sample_*.csv and data/tariffs.json."""
-    catalog = load_tariffs_catalog()
-    states = catalog.get("states", {})
-    presets: dict[str, dict[str, Any]] = {}
-
-    for label, spec in _PRESET_SPECS.items():
-        csv_path = DATA_DIR / spec["csv_file"]
-        raw_df = pd.read_csv(csv_path)
-        valid_df = validate_appliance_df(raw_df)
-
-        state_cfg = states.get(spec["state_key"], {})
-        flat_cfg = state_cfg.get("flat", {})
-        tod_cfg = state_cfg.get("tod", {})
-        mode = "flat" if spec["state_key"] == "karnataka" else spec["tariff_mode"]
-        sanctioned_load_kw = float(spec.get("sanctioned_load_kw", 5.0))
-        fixed_total_rs = float(
-            (tod_cfg if mode == "tod" else flat_cfg).get("fixed_charge_inr", 215.0)
-        )
-        if spec["state_key"] == "karnataka":
-            fixed_total_rs = fixed_total_rs * sanctioned_load_kw
-
-        presets[label] = {
-            **spec,
-            "appliances_df": valid_df,
-            "tariff_type": "Time-of-Day (ToD)" if mode == "tod" else "Flat",
-            "flat_rate_rs": float(flat_cfg.get("energy_charge_inr_per_kwh", 6.80)),
-            "normal_rate_rs": float(tod_cfg.get("off_peak_rate_inr_per_kwh", 6.80)),
-            "peak_rate_rs": float(tod_cfg.get("peak_rate_inr_per_kwh", 6.80)),
-            "fixed_charge_rs": fixed_total_rs,
-        }
-    return presets
+_safe_text = sanitize_spreadsheet_text
 
 
 def run_bill_ocr(file_or_bytes: Any) -> dict[str, Any]:
@@ -257,7 +147,7 @@ def run_bill_ocr(file_or_bytes: Any) -> dict[str, Any]:
         }
 
     tesseract_cmd = os.getenv("TESSERACT_CMD") or None
-    return extract_bill_data(file_or_bytes, tesseract_cmd=tesseract_cmd)
+    return extract_bill_data(file_or_bytes, tesseract_cmd=tesseract_cmd, allow_gemini_fallback=True)
 
 
 def sanitize_appliances_df(df: pd.DataFrame | None) -> pd.DataFrame:
@@ -331,9 +221,9 @@ def format_waste_card_html(idx: int, item: dict[str, Any]) -> str:
         f'<div><span class="ww-badge ww-badge-{tier}">#{int(idx)} · {_h(sev)}</span>'
         f'<span class="ww-badge ww-badge-teal">{category}</span></div>'
         f'<div style="font-size:1.03rem;font-weight:700;margin:0.3rem 0 0.2rem 0;">{title}</div>'
-        f'<div style="font-size:1.1rem;font-weight:700;color:#0F766E;">'
+        f'<div style="font-size:1.1rem;font-weight:700;color:#0EA5E9;">'
         f'Save {charts.format_inr(sav_mo)}/month '
-        f'<span style="font-size:0.86rem;font-weight:500;color:#64748B;">'
+        f'<span style="font-size:0.86rem;font-weight:500;color:#94A3B8;">'
         f'({charts.format_inr(sav_yr)}/yr · {kwh_wasted:.1f} kWh/mo)</span></div>'
         f'<div style="font-size:0.9rem;margin-top:0.35rem;"><b>Fix:</b> {fix_text}</div>'
         f'</div>'
@@ -358,9 +248,9 @@ def format_solar_card_html(row: dict[str, Any]) -> str:
     return (
         f'<div class="ww-card">'
         f'<div style="font-weight:700;font-size:0.98rem;">{_h(row.get("label", "Case"))}</div>'
-        f'<div style="font-size:0.84rem;color:#64748B;">{kwp:.2f} kWp solar · {batt:.1f} kWh batt</div>'
+        f'<div style="font-size:0.84rem;color:#94A3B8;">{kwp:.2f} kWp solar · {batt:.1f} kWh batt</div>'
         f'<div style="margin-top:0.4rem;"><b>New Bill:</b> {charts.format_inr(new_bill)}/mo</div>'
-        f'<div style="color:#0F766E;"><b>Saves:</b> {charts.format_inr(sav_mo)}/mo</div>'
+        f'<div style="color:#0EA5E9;"><b>Saves:</b> {charts.format_inr(sav_mo)}/mo</div>'
         f'<div><b>Upfront:</b> {charts.format_inr(capex)}</div>'
         f'<div><b>Payback:</b> {_h(pb_disp)}</div>'
         f'</div>'
@@ -462,9 +352,9 @@ def _to_chart_df(df: pd.DataFrame) -> pd.DataFrame:
 # Session state management
 # ---------------------------------------------------------------------------
 
-def _apply_demo_shop(preset_name: str | None = None) -> None:
+def _apply_shop_template(preset_name: str | None = None) -> None:
     presets = load_sample_presets()
-    selected = preset_name or st.session_state.get("demo_choice", "Sample Grocery Shop")
+    selected = preset_name or st.session_state.get("template_choice", "Sample Grocery Shop")
     preset = presets[selected]
 
     st.session_state["business_type"] = preset["business_type"]
@@ -540,9 +430,9 @@ def _reset_constants() -> None:
 def init_session_state() -> None:
     if "initialized" in st.session_state:
         return
-    st.session_state["demo_choice"] = "Sample Grocery Shop"
+    st.session_state["template_choice"] = "Sample Grocery Shop"
     st.session_state["editor_version"] = 0
-    _apply_demo_shop("Sample Grocery Shop")
+    _apply_shop_template("Sample Grocery Shop")
     _reset_constants()
     st.session_state["initialized"] = True
 
@@ -596,42 +486,7 @@ def get_tariff_from_state() -> dict[str, Any]:
 
 
 def inject_mobile_css() -> None:
-    st.markdown(
-        """
-        <style>
-        .block-container { padding-top: 1.2rem; padding-bottom: 2.5rem; max-width: 880px; }
-        .ww-hero {
-            background: linear-gradient(135deg, #0F766E 0%, #115E59 100%);
-            color: #FFFFFF; padding: 1rem 1.2rem; border-radius: 14px; margin-bottom: 0.9rem;
-        }
-        .ww-hero h1 { font-size: 1.45rem; margin: 0 0 0.25rem 0; color: #FFFFFF; }
-        .ww-hero p { font-size: 0.92rem; margin: 0; opacity: 0.92; }
-        .ww-card {
-            border: 1px solid rgba(148, 163, 184, 0.35); border-left: 5px solid #0F766E;
-            border-radius: 10px; padding: 0.85rem 1rem; margin-bottom: 0.65rem;
-            background: rgba(248, 250, 252, 0.04);
-        }
-        .ww-card-high { border-left-color: #DC2626; }
-        .ww-card-medium { border-left-color: #D97706; }
-        .ww-card-low { border-left-color: #0284C7; }
-        .ww-badge {
-            display: inline-block; padding: 0.12rem 0.55rem; border-radius: 999px;
-            font-size: 0.74rem; font-weight: 600; margin-right: 0.4rem;
-        }
-        .ww-badge-high { background: rgba(220,38,38,0.14); color: #DC2626; }
-        .ww-badge-medium { background: rgba(217,119,6,0.15); color: #B45309; }
-        .ww-badge-low { background: rgba(2,132,199,0.15); color: #0369A1; }
-        .ww-badge-teal { background: rgba(15,118,110,0.15); color: #0F766E; }
-        div[data-baseweb="tab-list"] { gap: 0.25rem; overflow-x: auto; scrollbar-width: thin; }
-        button[data-baseweb="tab"] { font-size: 0.88rem; padding: 0.45rem 0.75rem; white-space: nowrap; }
-        @media (max-width: 640px) {
-            .block-container { padding-left: 0.75rem; padding-right: 0.75rem; }
-            .ww-hero h1 { font-size: 1.25rem; }
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+    inject_theme_css()
 
 
 # ---------------------------------------------------------------------------
@@ -646,9 +501,9 @@ def render_setup_tab() -> pd.DataFrame:
     presets = load_sample_presets()
     demo_col1, demo_col2 = st.columns([2, 1])
     with demo_col1:
-        st.selectbox("Preset shop", options=list(presets.keys()), key="demo_choice", label_visibility="collapsed")
+        st.selectbox("Preset shop", options=list(presets.keys()), key="template_choice", label_visibility="collapsed")
     with demo_col2:
-        st.button("Load preset shop", type="primary", on_click=_apply_demo_shop, **_stretch_kwargs(st.button))
+        st.button("Load preset shop", type="primary", on_click=_apply_shop_template, **_stretch_kwargs(st.button))
 
     # Optional bill photo OCR (ai/ocr.py)
     with st.expander("Optional: Read units (kWh) & bill (₹) from a bill photo"):
@@ -1395,6 +1250,10 @@ def main() -> None:
     init_session_state()
     inject_mobile_css()
 
+    _, theme_col = st.columns([5, 1.2])
+    with theme_col:
+        render_theme_toggle(key="theme_toggle_standalone")
+
     st.markdown(
         """
         <div class="ww-hero">
@@ -1502,7 +1361,7 @@ def main() -> None:
             solar_yield, solar_eval = {}, {}
 
     audit_result = build_audit_result(
-        shop_name=st.session_state.get("demo_choice") or st.session_state.get("business_type", ""),
+        shop_name=st.session_state.get("template_choice") or st.session_state.get("business_type", ""),
         business_type=st.session_state.get("business_type", ""),
         city=city,
         tariff_label=f"{tariff.get('type')} (incl. {tariff.get('duty_pct', 0):.1f}% duty)",

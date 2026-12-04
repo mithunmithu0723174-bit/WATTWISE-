@@ -9,6 +9,9 @@ wattwise.db
 *.db
 *.sqlite
 *.sqlite3
+wattwise.db-shm
+wattwise.db-wal
+*.db-journal
 *.egg-info/
 dist/
 build/
