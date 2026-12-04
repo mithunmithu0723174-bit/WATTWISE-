@@ -24,8 +24,6 @@ REQUIRED_COLUMNS: tuple[str, ...] = (
 )
 
 DEFAULT_DAYS_PER_MONTH: float = 30.0
-_FALSE_STRINGS: frozenset[str] = frozenset({"false", "0", "no", "n", "off", ""})
-_TRUE_STRINGS: frozenset[str] = frozenset({"true", "1", "yes", "y", "on"})
 
 
 @dataclass(frozen=True)
@@ -50,21 +48,18 @@ def extract_dataframe(df_or_result: pd.DataFrame | Mapping[str, Any]) -> pd.Data
     )
 
 
-def _coerce_bool(value: Any) -> bool:
-    """Convert common boolean/string/numeric cell values safely to bool."""
-    if isinstance(value, bool):
-        return value
-    if pd.isna(value):
-        return False
-    if isinstance(value, (int, float)):
-        return bool(value)
-    if isinstance(value, str):
-        normalized = value.strip().lower()
-        if normalized in _TRUE_STRINGS:
-            return True
-        if normalized in _FALSE_STRINGS:
-            return False
-    raise ValueError(f"Invalid boolean value for 'after_hours': {value!r}")
+def _validate_numeric_hours_column(series: pd.Series, col: str) -> pd.Series:
+    """Convert a column to finite non-negative floats while rejecting booleans."""
+    if any(isinstance(val, bool) or type(val).__name__ == "bool_" for val in series):
+        raise ValueError(
+            f"Column '{col}' must be numeric hours/day (0..hours_per_day), not boolean."
+        )
+    numeric_col = pd.to_numeric(series, errors="coerce")
+    if numeric_col.isna().any() or not numeric_col.map(math.isfinite).all():
+        raise ValueError(f"Column '{col}' contains non-numeric, infinite, or missing values.")
+    if (numeric_col < 0).any():
+        raise ValueError(f"Column '{col}' cannot contain negative values.")
+    return numeric_col.astype(float)
 
 
 def _validate_positive_days(days_per_month: float) -> float:
@@ -98,27 +93,22 @@ def validate_appliance_df(df: pd.DataFrame | Mapping[str, Any]) -> pd.DataFrame:
 
     if clean_df.empty:
         # Ensure consistent column dtypes even for an empty table.
-        for col in ("watts", "qty", "hours_per_day", "peak_hours"):
+        for col in ("watts", "qty", "hours_per_day", "peak_hours", "after_hours"):
             clean_df[col] = pd.Series(dtype=float)
-        clean_df["after_hours"] = pd.Series(dtype=bool)
         clean_df["name"] = pd.Series(dtype=str)
         clean_df["category"] = pd.Series(dtype=str)
         return clean_df
 
-    for col in ("watts", "qty", "hours_per_day", "peak_hours"):
-        numeric_col = pd.to_numeric(clean_df[col], errors="coerce")
-        if numeric_col.isna().any() or not numeric_col.map(math.isfinite).all():
-            raise ValueError(f"Column '{col}' contains non-numeric, infinite, or missing values.")
-        if (numeric_col < 0).any():
-            raise ValueError(f"Column '{col}' cannot contain negative values.")
-        clean_df[col] = numeric_col.astype(float)
+    for col in ("watts", "qty", "hours_per_day", "peak_hours", "after_hours"):
+        clean_df[col] = _validate_numeric_hours_column(clean_df[col], col)
 
     if (clean_df["hours_per_day"] > 24.0).any():
         raise ValueError("Column 'hours_per_day' cannot exceed 24 hours.")
     if (clean_df["peak_hours"] > clean_df["hours_per_day"]).any():
         raise ValueError("Column 'peak_hours' cannot exceed 'hours_per_day'.")
+    if (clean_df["after_hours"] > clean_df["hours_per_day"]).any():
+        raise ValueError("Column 'after_hours' cannot exceed 'hours_per_day'.")
 
-    clean_df["after_hours"] = [_coerce_bool(val) for val in clean_df["after_hours"]]
     clean_df["name"] = [
         str(val).strip() if not pd.isna(val) and str(val).strip() else "Unnamed Appliance"
         for val in clean_df["name"]
@@ -210,6 +200,17 @@ def compute_peak_fractions(df: pd.DataFrame) -> pd.Series:
     return pd.Series(fractions, index=df.index, dtype=float)
 
 
+def compute_after_hours_fractions(df: pd.DataFrame) -> pd.Series:
+    """Compute the fraction of operating hours that fall after closing per row."""
+    if df.empty:
+        return pd.Series(dtype=float, index=df.index)
+    fractions = [
+        (after / total) if total > 0 else 0.0
+        for after, total in zip(df["after_hours"], df["hours_per_day"])
+    ]
+    return pd.Series(fractions, index=df.index, dtype=float)
+
+
 def effective_rates_for_rows(df: pd.DataFrame, spec: TariffSpec) -> pd.Series:
     """Return the weighted marginal tariff rate (₹/kWh) for each appliance row."""
     if df.empty:
@@ -248,10 +249,14 @@ def estimate_consumption(
 
     if out_df.empty:
         out_df["kwh_month"] = pd.Series(dtype=float)
+        out_df["after_hours_kwh"] = pd.Series(dtype=float)
         total_kwh = 0.0
     else:
         out_df["kwh_month"] = (
             out_df["watts"] * out_df["qty"] * out_df["hours_per_day"] * days / 1000.0
+        )
+        out_df["after_hours_kwh"] = (
+            out_df["watts"] * out_df["qty"] * out_df["after_hours"] * days / 1000.0
         )
         total_kwh = float(out_df["kwh_month"].sum())
 
@@ -300,6 +305,8 @@ def calibrate(
 
     work_df["uncalibrated_kwh_month"] = work_df["kwh_month"].astype(float)
     work_df["kwh_month"] = work_df["kwh_month"] * scaling_factor
+    if "after_hours_kwh" in work_df.columns:
+        work_df["after_hours_kwh"] = work_df["after_hours_kwh"].astype(float) * scaling_factor
     work_df["scaling_factor"] = scaling_factor
 
     formula = (
@@ -335,8 +342,10 @@ def monthly_cost(
     work_df = ensure_kwh_month(df, days_per_month=days_per_month)
 
     peak_fractions = compute_peak_fractions(work_df)
+    after_fractions = compute_after_hours_fractions(work_df)
     work_df["peak_kwh"] = work_df["kwh_month"] * peak_fractions
     work_df["off_peak_kwh"] = work_df["kwh_month"] - work_df["peak_kwh"]
+    work_df["after_hours_kwh"] = work_df["kwh_month"] * after_fractions
 
     if spec.tariff_type == "flat":
         assert spec.flat_rate is not None

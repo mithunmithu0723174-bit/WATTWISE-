@@ -215,29 +215,28 @@ class TestExplainModule(unittest.TestCase):
         self.assertIn("5.61 years", text)
 
     def test_gemini_call_and_error_fallback(self) -> None:
-        fake_response = types.SimpleNamespace(
-            text="Save ₹2,962/month starting with ₹861/month from timers."
+        fake_interaction = types.SimpleNamespace(
+            output_text="Save ₹2,962/month starting with ₹861/month from timers."
         )
-        fake_model = mock.MagicMock()
-        fake_model.generate_content.return_value = fake_response
+        fake_client = mock.MagicMock()
+        fake_client.interactions.create.return_value = fake_interaction
 
-        fake_genai = types.ModuleType("google.generativeai")
-        fake_genai.configure = mock.MagicMock()
-        fake_genai.GenerativeModel = mock.MagicMock(return_value=fake_model)
+        fake_genai = types.ModuleType("google.genai")
+        fake_genai.Client = mock.MagicMock(return_value=fake_client)
 
         fake_google = types.ModuleType("google")
-        fake_google.generativeai = fake_genai
+        fake_google.genai = fake_genai
 
         with mock.patch.dict(
-            sys.modules, {"google": fake_google, "google.generativeai": fake_genai}
+            sys.modules, {"google": fake_google, "google.genai": fake_genai}
         ):
             meta = explain_with_metadata(self.SAMPLE_RESULTS, api_key="test-key-123")
             self.assertEqual(meta["source"], "gemini")
             self.assertIn("₹2,962/month", meta["text"])
-            fake_genai.configure.assert_called_once_with(api_key="test-key-123")
+            fake_genai.Client.assert_called_once_with(api_key="test-key-123")
 
             # Now test graceful fallback if Gemini API errors out
-            fake_model.generate_content.side_effect = RuntimeError("quota exceeded")
+            fake_client.interactions.create.side_effect = RuntimeError("quota exceeded")
             fallback_meta = explain_with_metadata(
                 self.SAMPLE_RESULTS, api_key="test-key-123"
             )

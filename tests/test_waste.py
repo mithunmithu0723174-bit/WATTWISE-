@@ -18,34 +18,37 @@ def test_after_hours_usage_flat_tod_and_operating_hours() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 2,
-                "after_hours": True,
+                "after_hours": 6.0,
                 "category": "signage",
             }
         ]
     )
-    # kwh_month = 200 * 1 * 10 * 30 / 1000 = 60.0 kWh
+    # kwh_month = 200 * 1 * 10 * 30 / 1000 = 60.0 kWh; 6/10 after hours = 36.0 kWh
     flat_waste = detect_waste(df, tariff=8.0)
     assert len(flat_waste) == 1
     assert flat_waste[0]["issue"] == "After-hours usage"
     assert flat_waste[0]["appliance"] == "Night LED Signage"
-    assert flat_waste[0]["kwh_wasted"] == pytest.approx(60.0)
-    assert flat_waste[0]["rupees_per_month"] == pytest.approx(480.0)
+    assert flat_waste[0]["kwh_wasted"] == pytest.approx(36.0)
+    assert flat_waste[0]["rupees_per_month"] == pytest.approx(288.0)
     assert "Turn off" in flat_waste[0]["fix"]
-    assert "480.00" in flat_waste[0]["formula"]
+    assert "288.00" in flat_waste[0]["formula"]
 
-    # With operating_hours=8 out of 10 hours/day -> 2/10 = 20% = 12.0 kWh wasted = ₹96.00
-    partial_waste = detect_waste(df, tariff=8.0, operating_hours=8)
+    # Explicit 2 after-hours out of 10 hours/day -> 2/10 = 20% = 12.0 kWh wasted = ₹96.00
+    partial_df = df.copy()
+    partial_df["after_hours"] = [2.0]
+    partial_waste = detect_waste(partial_df, tariff=8.0, operating_hours=15)
     assert len(partial_waste) == 1
     assert partial_waste[0]["kwh_wasted"] == pytest.approx(12.0)
     assert partial_waste[0]["rupees_per_month"] == pytest.approx(96.0)
 
-    # Under ToD (peak=10, off_peak=6): 2/10 peak + 8/10 off-peak -> effective rate ₹6.80/kWh
+    # Under ToD (peak=10, off_peak=6): after-hours priced at off_peak ₹6/kWh -> 36 * 6 = ₹216;
+    # Peak surcharge = 12 * (10 - 6) = ₹48
     tod = {"type": "tod", "peak_rate": 10.0, "off_peak_rate": 6.0}
     tod_waste = detect_waste(df, tariff=tod)
     assert len(tod_waste) == 2
     assert tod_waste[0]["issue"] == "After-hours usage"
-    assert tod_waste[0]["kwh_wasted"] == pytest.approx(60.0)
-    assert tod_waste[0]["rupees_per_month"] == pytest.approx(408.0)
+    assert tod_waste[0]["kwh_wasted"] == pytest.approx(36.0)
+    assert tod_waste[0]["rupees_per_month"] == pytest.approx(216.0)
     assert tod_waste[1]["issue"] == "Peak-hour usage"
     assert tod_waste[1]["kwh_wasted"] == pytest.approx(12.0)
     assert tod_waste[1]["rupees_per_month"] == pytest.approx(48.0)
@@ -60,7 +63,7 @@ def test_peak_hour_rule_skipped_on_flat_or_equal_tod_rates() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 4,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "cooling",
             }
         ]
@@ -86,7 +89,7 @@ def test_equipment_upgrade_rules_and_priority_sorting() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "cooling",
             },
             # 2. Old Display Fridge: 400*1*20*30/1000 = 240 kWh -> 30% = 72 kWh * 8 = ₹576
@@ -96,7 +99,7 @@ def test_equipment_upgrade_rules_and_priority_sorting() -> None:
                 "qty": 1,
                 "hours_per_day": 20,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "refrigeration",
             },
             # 3. Ceiling Fan: 75*4*10*30/1000 = 90 kWh -> 50% = 45 kWh * 8 = ₹360
@@ -106,7 +109,7 @@ def test_equipment_upgrade_rules_and_priority_sorting() -> None:
                 "qty": 4,
                 "hours_per_day": 10,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "ventilation",
             },
             # 4. Incandescent Bulb: 100*2*10*30/1000 = 60 kWh -> 75% = 45 kWh * 8 = ₹360
@@ -116,7 +119,7 @@ def test_equipment_upgrade_rules_and_priority_sorting() -> None:
                 "qty": 2,
                 "hours_per_day": 10,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "lighting",
             },
             # 5. Fluorescent Tube: 40*5*10*30/1000 = 60 kWh -> 50% = 30 kWh * 8 = ₹240
@@ -126,7 +129,7 @@ def test_equipment_upgrade_rules_and_priority_sorting() -> None:
                 "qty": 5,
                 "hours_per_day": 10,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "lighting",
             },
         ]
@@ -168,7 +171,7 @@ def test_no_false_positives_on_efficient_equipment_or_substrings() -> None:
                 "qty": 1,
                 "hours_per_day": 24,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "refrigeration",
             },
             {
@@ -177,7 +180,7 @@ def test_no_false_positives_on_efficient_equipment_or_substrings() -> None:
                 "qty": 6,
                 "hours_per_day": 10,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "lighting",
             },
             {
@@ -186,7 +189,7 @@ def test_no_false_positives_on_efficient_equipment_or_substrings() -> None:
                 "qty": 4,
                 "hours_per_day": 10,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "ventilation",
             },
             {
@@ -195,7 +198,7 @@ def test_no_false_positives_on_efficient_equipment_or_substrings() -> None:
                 "qty": 1,
                 "hours_per_day": 8,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "cooling",
             },
         ]
@@ -203,7 +206,7 @@ def test_no_false_positives_on_efficient_equipment_or_substrings() -> None:
     assert detect_waste(df, tariff=8.0) == []
 
 
-def test_duplicate_index_rows_and_string_booleans() -> None:
+def test_duplicate_index_rows_and_numeric_after_hours_strings() -> None:
     row = make_appliance_df(
         [
             {
@@ -212,7 +215,7 @@ def test_duplicate_index_rows_and_string_booleans() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 0,
-                "after_hours": "false",
+                "after_hours": "0",
                 "category": "signage",
             }
         ]
@@ -232,7 +235,7 @@ def test_oversized_inverter_ac_heavy_motor_and_calibrated_waste() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "cooling",
             },
             # Heavy motor >=1000W without 5-star -> 25% savings
@@ -243,7 +246,7 @@ def test_oversized_inverter_ac_heavy_motor_and_calibrated_waste() -> None:
                 "qty": 1,
                 "hours_per_day": 4,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "motor",
             },
         ]
@@ -267,7 +270,7 @@ def test_oversized_inverter_ac_heavy_motor_and_calibrated_waste() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 0,
-                "after_hours": True,
+                "after_hours": 10.0,
                 "category": "signage",
             }
         ]

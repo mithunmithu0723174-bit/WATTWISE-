@@ -4,9 +4,9 @@ Design principle ("No black-box AI"):
 All kWh, INR (₹), waste, schedule, and solar payback calculations are computed
 deterministically by WattWise's Python engines. This module ONLY translates
 already-computed numbers in `results_dict` into plain-language advice for an
-Indian small shopkeeper using the free Gemini API (`google-generativeai`), and
-falls back automatically to a deterministic template when no API key is set or
-the API call fails.
+Indian small shopkeeper using the official Google GenAI SDK (`google-genai`),
+and falls back automatically to a deterministic template when no API key is set
+or the API call fails.
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ import os
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
-FALLBACK_GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
+DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
+FALLBACK_GEMINI_MODELS = ("gemini-4-hydrogen", "gemini-3.5-flash-lite")
 
 _PLACEHOLDER_KEYS = {
     "",
@@ -308,7 +308,7 @@ def template_explain(results_dict: Mapping[str, Any]) -> str:
         overview_bits.append(f"effective rate of **{_fmt_inr(effective_rate)}/kWh**")
 
     if overview_bits:
-        header_parts.append(f"Your shop has an {', '.join(overview_bits)}.")
+        header_parts.append(f"Your shop has a {', '.join(overview_bits)}.")
 
     if _is_number(total_savings_inr):
         savings_line = f"By following the recommended steps below, you can cut your bill by **{_fmt_inr(total_savings_inr)}/month**"
@@ -358,8 +358,8 @@ def template_explain(results_dict: Mapping[str, Any]) -> str:
     schedule = _pick(results_dict, "schedule_comparison", "schedules")
     if isinstance(schedule, Mapping) and schedule:
         sched_bits: list[str] = []
-        current_cost = _pick(schedule, "current_cost_inr", "baseline_cost_inr")
-        optimized_cost = _pick(schedule, "optimized_cost_inr", "shifted_cost_inr")
+        current_cost = _pick(schedule, "before_cost_inr", "current_cost_inr", "baseline_cost_inr")
+        optimized_cost = _pick(schedule, "after_cost_inr", "optimized_cost_inr", "shifted_cost_inr")
         sched_savings = _pick(schedule, "monthly_savings_inr", "savings_inr")
         sched_note = _pick(schedule, "summary", "note", "recommendation")
         if _is_number(current_cost) and _is_number(optimized_cost):
@@ -464,13 +464,13 @@ def explain_with_metadata(
         }
 
     try:
-        import google.generativeai as genai  # type: ignore
+        from google import genai  # type: ignore
     except ImportError:
         return {
             "text": template_explain(results_dict),
             "source": "template",
             "model": None,
-            "fallback_reason": "google_generativeai_not_installed",
+            "fallback_reason": "google_genai_not_installed",
         }
 
     prompt = build_prompt(results_dict)
@@ -481,7 +481,7 @@ def explain_with_metadata(
 
     last_error: Exception | None = None
     try:
-        genai.configure(api_key=resolved_key)
+        client = genai.Client(api_key=resolved_key)
     except Exception as exc:
         return {
             "text": template_explain(results_dict),
@@ -492,15 +492,13 @@ def explain_with_metadata(
 
     for candidate in candidate_models:
         try:
-            model = genai.GenerativeModel(candidate)
-            response = model.generate_content(
-                prompt,
-                generation_config={
-                    "temperature": 0.2,
-                    "max_output_tokens": 700,
-                },
+            interaction = client.interactions.create(
+                model=candidate,
+                input=prompt,
+                system_instruction=STRICT_SYSTEM_INSTRUCTION,
+                store=False,
             )
-            text = getattr(response, "text", None)
+            text = getattr(interaction, "output_text", None)
             if isinstance(text, str) and text.strip():
                 return {
                     "text": text.strip(),
@@ -532,9 +530,9 @@ def explain(
 ) -> str:
     """Turn computed WattWise audit numbers into plain-language shopkeeper advice.
 
-    Uses the free Gemini API (`google-generativeai`) when an API key is present
-    and strictly forbids inventing numbers. Automatically falls back to a
-    deterministic template-based explanation if no API key is configured or if
+    Uses the official Google GenAI SDK (`google-genai`) when an API key is
+    present and strictly forbids inventing numbers. Automatically falls back to
+    a deterministic template-based explanation if no API key is configured or if
     the API request fails.
     """
     return explain_with_metadata(

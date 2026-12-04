@@ -6,7 +6,7 @@ Users enter their monthly electricity bill, commercial tariff, operating hours, 
 1. Estimates per-appliance kWh and ₹ cost and detects after-hours / equipment waste.
 2. Compares operating schedules (including Time-of-Day peak/off-peak shifts).
 3. Evaluates rooftop solar + battery sizing and payback period.
-4. Outputs prioritized actions (`"Do X, save ₹Y/month"`) with exact formulas, plus optional plain-language explanations via Gemini (`google-generativeai`) with automatic template fallback.
+4. Outputs prioritized actions (`"Do X, save ₹Y/month"`) with exact formulas, plus optional plain-language explanations via Gemini (`google-genai`) with automatic template fallback.
 
 ---
 
@@ -18,7 +18,7 @@ Users enter their monthly electricity bill, commercial tariff, operating hours, 
 | [`data/sample_cafe.csv`](data/sample_cafe.csv) | 12-appliance neighborhood café preset (`2,165 kWh/month` baseline) |
 | [`data/sample_salon.csv`](data/sample_salon.csv) | 12-appliance unisex hair & beauty salon preset (`1,587 kWh/month` baseline) |
 | [`data/tariffs.json`](data/tariffs.json) | Approximate flat & Time-of-Day (ToD) LT commercial tariffs for **Maharashtra (MSEDCL)**, **Karnataka (BESCOM)**, and **Tamil Nadu (TNPDCL/TANGEDCO)** with official source citations |
-| [`ai/explain.py`](ai/explain.py) | `explain(results_dict)` calling the free Gemini API (`google-generativeai`) with strict no-invented-numbers grounding and automatic template fallback |
+| [`ai/explain.py`](ai/explain.py) | `explain(results_dict)` calling the Gemini API (`google-genai`) with strict no-invented-numbers grounding and automatic template fallback |
 | [`ai/ocr.py`](ai/ocr.py) | Optional `extract_bill_data(...)` / `parse_bill_text(...)` helper using `pytesseract` to read units (`kWh`) and payable `₹` amount from bill photos |
 | [`docs/pitch_and_demo.md`](docs/pitch_and_demo.md) | 5-slide pitch outline + timed 2-minute demo script leading with ₹ savings and payback |
 | [`requirements.txt`](requirements.txt) | Shared Python dependencies across core engine, solar, UI, and AI/OCR |
@@ -44,7 +44,7 @@ pip install -r requirements.txt
 ### 2. Optional: Configure Gemini API Key (Free Tier)
 
 `ai/explain.py` works **with or without an API key**:
-- **With `GEMINI_API_KEY` (or `GOOGLE_API_KEY`)**: calls `google-generativeai` (`gemini-2.5-flash` by default) to generate friendly shopkeeper advice using **only** the computed numbers in `results_dict`.
+- **With `GEMINI_API_KEY` (or `GOOGLE_API_KEY`)**: calls `google-genai` (`gemini-4-hydrogen` by default, configurable via `GEMINI_MODEL`) to generate friendly shopkeeper advice using **only** the computed numbers in `results_dict`. Copy `.env.example` to `.env` to configure keys locally without committing secrets.
 - **Without an API key** (or if offline / quota-exceeded): automatically falls back to `template_explain(results_dict)` with identical numerical fidelity.
 
 ```bash

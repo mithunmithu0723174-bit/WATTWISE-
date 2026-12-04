@@ -17,7 +17,7 @@ def test_estimate_consumption_hand_checked() -> None:
                 "qty": 2,
                 "hours_per_day": 10,
                 "peak_hours": 2,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "ventilation",
             },
             {
@@ -26,7 +26,7 @@ def test_estimate_consumption_hand_checked() -> None:
                 "qty": 1,
                 "hours_per_day": 8,
                 "peak_hours": 3,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "cooling",
             },
             {
@@ -35,7 +35,7 @@ def test_estimate_consumption_hand_checked() -> None:
                 "qty": 5,
                 "hours_per_day": 12,
                 "peak_hours": 4,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "lighting",
             },
         ]
@@ -64,7 +64,7 @@ def test_estimate_consumption_custom_days_per_month() -> None:
                 "qty": 2,
                 "hours_per_day": 10,
                 "peak_hours": 2,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "ventilation",
             },
             {
@@ -73,7 +73,7 @@ def test_estimate_consumption_custom_days_per_month() -> None:
                 "qty": 5,
                 "hours_per_day": 12,
                 "peak_hours": 4,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "lighting",
             },
         ]
@@ -95,7 +95,7 @@ def test_calibrate_underestimated_and_overestimated_hand_checked() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 4,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "cooling",
             },
             {
@@ -104,7 +104,7 @@ def test_calibrate_underestimated_and_overestimated_hand_checked() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 5,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "lighting",
             },
         ]
@@ -138,7 +138,7 @@ def test_monthly_cost_flat_and_tod_and_calibrated_pipeline() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 4,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "cooling",
             },
             {
@@ -147,7 +147,7 @@ def test_monthly_cost_flat_and_tod_and_calibrated_pipeline() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 5,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "lighting",
             },
         ]
@@ -217,7 +217,7 @@ def test_empty_dataframe_and_validation_errors() -> None:
                 "qty": 1,
                 "hours_per_day": 4,
                 "peak_hours": 5,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "motor",
             }
         ]
@@ -233,7 +233,7 @@ def test_empty_dataframe_and_validation_errors() -> None:
                 "qty": 1,
                 "hours_per_day": 25,
                 "peak_hours": 4,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "refrigeration",
             }
         ]
@@ -243,6 +243,22 @@ def test_empty_dataframe_and_validation_errors() -> None:
 
     with pytest.raises(ValueError, match="Unrecognized tariff"):
         monthly_cost(empty_df, {"foo": 123})
+
+    bad_after = make_appliance_df(
+        [
+            {
+                "name": "Sign",
+                "watts": 100,
+                "qty": 1,
+                "hours_per_day": 8,
+                "peak_hours": 0,
+                "after_hours": 9,
+                "category": "signage",
+            }
+        ]
+    )
+    with pytest.raises(ValueError, match="after_hours"):
+        estimate_consumption(bad_after)
 
 
 def test_zero_hours_zero_actual_kwh_and_tariff_aliases() -> None:
@@ -254,7 +270,7 @@ def test_zero_hours_zero_actual_kwh_and_tariff_aliases() -> None:
                 "qty": 2,
                 "hours_per_day": 0,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "lighting",
             },
             {
@@ -263,7 +279,7 @@ def test_zero_hours_zero_actual_kwh_and_tariff_aliases() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 4,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "electronics",
             },
         ]

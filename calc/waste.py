@@ -33,14 +33,18 @@ BEE_5STAR_FRIDGE_SAVINGS_FRACTION: float = 0.30
 BEE_5STAR_GENERAL_SAVINGS_FRACTION: float = 0.25
 
 # Category & keyword sets for deterministic classification.
-_COOLING_CATEGORIES: frozenset[str] = frozenset({"cooling", "ac", "air_conditioning", "hvac"})
-_LIGHTING_CATEGORIES: frozenset[str] = frozenset({"lighting", "light", "lights", "signage"})
-_FAN_CATEGORIES: frozenset[str] = frozenset({"ventilation", "fan", "fans"})
+_COOLING_CATEGORIES: frozenset[str] = frozenset(
+    {"cooling", "cooling & ac", "ac", "air_conditioning", "air conditioning", "hvac"}
+)
+_LIGHTING_CATEGORIES: frozenset[str] = frozenset({"lighting", "light", "lights", "signage", "it & signage"})
+_FAN_CATEGORIES: frozenset[str] = frozenset(
+    {"ventilation", "fan", "fans", "fans & ventilation"}
+)
 _REFRIGERATION_CATEGORIES: frozenset[str] = frozenset(
-    {"refrigeration", "fridge", "freezer", "cold_storage"}
+    {"refrigeration", "fridge", "freezer", "cold_storage", "cold storage"}
 )
 _HEAVY_CATEGORIES: frozenset[str] = frozenset(
-    {"motor", "pump", "heating", "water_heater", "geyser"}
+    {"motor", "motors & appliances", "pump", "heating", "water_heater", "geyser", "utility"}
 )
 
 _OLD_OR_LOW_STAR_TAGS: tuple[str, ...] = (
@@ -142,46 +146,41 @@ def _build_waste_item(
 
 def _check_after_hours(
     row: pd.Series,
-    effective_rate: float,
-    operating_hours: float | None,
+    after_hours_rate: float,
 ) -> dict[str, Any] | None:
-    """Detect avoidable after-hours electricity usage."""
-    if not bool(row["after_hours"]):
-        return None
-
+    """Detect avoidable after-hours electricity usage using numeric after_hours (hours/day)."""
+    after_hours = float(row["after_hours"])
     kwh_month = float(row["kwh_month"])
     hours_per_day = float(row["hours_per_day"])
     name = str(row["name"])
     category = str(row["category"]).strip().lower()
 
-    if kwh_month <= 0.0:
+    if after_hours <= 0.0 or kwh_month <= 0.0 or hours_per_day <= 0.0:
         return None
 
-    if operating_hours is not None and hours_per_day > operating_hours:
-        after_fraction = (hours_per_day - operating_hours) / hours_per_day
-        kwh_wasted = kwh_month * after_fraction
-        fraction_desc = (
-            f"((hours_per_day - operating_hours) / hours_per_day) = "
-            f"(({hours_per_day:g} - {operating_hours:g}) / {hours_per_day:g}) = {after_fraction:.4f}"
-        )
-    else:
-        kwh_wasted = kwh_month
-        fraction_desc = "1.0 (entire entry runs after shop hours)"
+    # Freezers (food safety) and CCTV/security systems (overnight surveillance) must stay on 24/7.
+    name_l = name.lower()
+    if category in _REFRIGERATION_CATEGORIES and "freezer" in name_l:
+        return None
+    if any(tok in name_l for tok in ("cctv", "security", "alarm", "dvr")):
+        return None
 
-    rupees_per_month = kwh_wasted * effective_rate
+    after_fraction = min(1.0, after_hours / hours_per_day)
+    kwh_wasted = kwh_month * after_fraction
+    rupees_per_month = kwh_wasted * after_hours_rate
 
     if category in _REFRIGERATION_CATEGORIES:
         fix = (
-            f"Switch off {name} after closing if storing non-perishable beverages, "
-            "or use a programmable timer/night cover"
+            f"Put {name} on a night-cover or beverage timer only for non-perishable stock "
+            "(keep perishable items chilled continuously)"
         )
     else:
-        fix = f"Turn off {name} outside shop operating hours (or add a plug-in timer switch)"
+        fix = f"Turn off {name} outside shop operating hours ({after_hours:g} h/day wasted; add a plug-in timer switch)"
 
     formula = (
-        f"After-hours usage: kwh_wasted = kwh_month * {fraction_desc} -> "
-        f"{kwh_wasted:.2f} kWh/month; rupees_per_month = {kwh_wasted:.2f} * ₹{effective_rate:.2f} "
-        f"= ₹{rupees_per_month:.2f}/month"
+        f"After-hours usage: kwh_wasted = kwh_month * (after_hours / hours_per_day) = "
+        f"{kwh_month:.2f} * ({after_hours:g} / {hours_per_day:g}) = {kwh_wasted:.2f} kWh/month; "
+        f"rupees_per_month = {kwh_wasted:.2f} * ₹{after_hours_rate:.2f} = ₹{rupees_per_month:.2f}/month"
     )
     return _build_waste_item(
         issue="After-hours usage",
@@ -408,6 +407,11 @@ def detect_waste(
 
     peak_fractions = compute_peak_fractions(work_df)
     effective_rates = effective_rates_for_rows(work_df, spec)
+    after_hours_rate = (
+        float(spec.off_peak_rate)
+        if spec.tariff_type == "tod" and spec.off_peak_rate is not None
+        else float(spec.flat_rate or 0.0)
+    )
 
     waste_items: list[dict[str, Any]] = []
     for pos in range(len(work_df)):
@@ -416,7 +420,7 @@ def detect_waste(
         peak_frac = float(peak_fractions.iloc[pos])
 
         for candidate in (
-            _check_after_hours(row, eff_rate, operating_hours),
+            _check_after_hours(row, after_hours_rate),
             _check_peak_hours(row, peak_frac, spec),
             _check_equipment_efficiency(row, eff_rate),
         ):

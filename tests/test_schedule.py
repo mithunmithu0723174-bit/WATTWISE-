@@ -18,7 +18,7 @@ def test_compare_schedule_tod_hand_checked() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 4,
-                "after_hours": True,
+                "after_hours": 2.0,
                 "category": "cooling",
             },
             {
@@ -27,7 +27,7 @@ def test_compare_schedule_tod_hand_checked() -> None:
                 "qty": 1,
                 "hours_per_day": 2,
                 "peak_hours": 2,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "motor",
             },
         ]
@@ -40,7 +40,7 @@ def test_compare_schedule_tod_hand_checked() -> None:
                 "qty": 1,
                 "hours_per_day": 8,
                 "peak_hours": 2,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "cooling",
             },
             {
@@ -49,7 +49,7 @@ def test_compare_schedule_tod_hand_checked() -> None:
                 "qty": 1,
                 "hours_per_day": 2,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "motor",
             },
         ]
@@ -83,7 +83,7 @@ def test_compare_schedule_recomputes_stale_kwh_month() -> None:
                     "qty": 1,
                     "hours_per_day": 12,
                     "peak_hours": 0,
-                    "after_hours": True,
+                    "after_hours": 4.0,
                     "category": "lighting",
                 }
             ]
@@ -94,7 +94,7 @@ def test_compare_schedule_recomputes_stale_kwh_month() -> None:
     # Simulate UI copying before_df and editing hours_per_day without clearing stale kwh_month.
     after_df = before_df.copy()
     after_df.loc[0, "hours_per_day"] = 8
-    after_df.loc[0, "after_hours"] = False
+    after_df.loc[0, "after_hours"] = 0.0
 
     result = compare_schedule(before_df, after_df, tariff=8.0, days_per_month=30)
 
@@ -115,7 +115,7 @@ def test_compare_schedule_cost_increase_and_empty_tables() -> None:
                 "qty": 1,
                 "hours_per_day": 10,
                 "peak_hours": 0,
-                "after_hours": False,
+                "after_hours": 0.0,
                 "category": "ventilation",
             }
         ]
