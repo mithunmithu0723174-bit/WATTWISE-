@@ -13,6 +13,7 @@ from database import (
     get_user_by_username,
     verify_password,
 )
+from theme import get_palette, render_theme_toggle
 
 
 def _user_to_dict(user: User) -> dict[str, Any]:
@@ -54,13 +55,18 @@ def get_current_user() -> dict[str, Any] | None:
 
 def render_auth_screen() -> None:
     """Render the enterprise Login / Register / One-Click Demo entry screen."""
+    p = get_palette()
+    _, top_right = st.columns([5, 1.2])
+    with top_right:
+        render_theme_toggle(key="theme_toggle_auth")
+
     col_left, col_center, col_right = st.columns([1, 1.5, 1])
     with col_center:
         st.markdown(
-            """
+            f"""
             <div class="ww-auth-hero">
                 <div class="ww-brand-badge">
-                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{p['cerulean']}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
                         <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
                     </svg>
                     <span>WattWise</span>

@@ -19,6 +19,7 @@ from database import (
     upsert_appliance_preset,
     upsert_city_solar_yield,
 )
+from theme import get_palette, render_theme_toggle
 
 
 def _svg_header(icon_svg: str, title: str, subtitle: str) -> None:
@@ -36,10 +37,11 @@ def _svg_header(icon_svg: str, title: str, subtitle: str) -> None:
     )
 
 
-def _kpi_card(label: str, value: str, delta: str = "", tone: str = "default") -> str:
+def _kpi_card(label: str, value: str, delta: str = "", tone: str = "default", accent: str = "cerulean") -> str:
     delta_html = f'<div class="ww-kpi-delta ww-tone-{tone}">{delta}</div>' if delta else ""
+    accent_cls = " ww-accent-rose" if accent == "rose" else ""
     return (
-        f'<div class="ww-kpi-card">'
+        f'<div class="ww-kpi-card{accent_cls}">'
         f'<div class="ww-kpi-label">{label}</div>'
         f'<div class="ww-kpi-value">{value}</div>'
         f'{delta_html}'
@@ -53,6 +55,7 @@ def render_admin_portal(auth_user: dict[str, Any]) -> None:
         st.error("Access denied. Administrator privileges required.")
         return
 
+    p = get_palette()
     cities_list = get_city_solar_yields()
     city_yield_map = {c["city"]: c for c in cities_list}
     shops_raw = get_all_shops_with_details()
@@ -85,7 +88,7 @@ def render_admin_portal(auth_user: dict[str, Any]) -> None:
         st.markdown(
             f"""
             <div class="ww-sidebar-brand">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="{p['cerulean']}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
                     <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
                 </svg>
                 <span>WattWise Admin</span>
@@ -100,6 +103,10 @@ def render_admin_portal(auth_user: dict[str, Any]) -> None:
             """,
             unsafe_allow_html=True,
         )
+
+        render_theme_toggle(key="theme_toggle_admin")
+        st.write("")
+
         st.markdown("##### Platform Telemetry")
         a1, a2 = st.columns(2)
         a1.metric("Registered Shops", f"{total_shops}")
@@ -111,17 +118,24 @@ def render_admin_portal(auth_user: dict[str, Any]) -> None:
             logout_user()
             st.rerun()
 
-    tabs = st.tabs([
+    pages = [
         "Platform Overview",
         "Registered Shops Directory",
         "Tariff & Solar Master Config",
-    ])
+    ]
+    active_page = st.radio(
+        "Admin Navigation",
+        options=pages,
+        horizontal=True,
+        label_visibility="collapsed",
+        key="admin_nav_page",
+    )
 
-    with tabs[0]:
-        _render_platform_overview(shops_df, total_shops, total_kwh, total_savings, total_solar_kwp)
-    with tabs[1]:
+    if active_page == "Platform Overview":
+        _render_platform_overview(shops_df, total_shops, total_kwh, total_savings, total_solar_kwp, p)
+    elif active_page == "Registered Shops Directory":
         _render_shops_directory(shops_df)
-    with tabs[2]:
+    elif active_page == "Tariff & Solar Master Config":
         _render_master_config(cities_list)
 
 
@@ -131,6 +145,7 @@ def _render_platform_overview(
     total_kwh: float,
     total_savings: float,
     total_solar_kwp: float,
+    p: dict[str, str],
 ) -> None:
     _svg_header(
         '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>',
@@ -141,7 +156,7 @@ def _render_platform_overview(
     k1, k2, k3, k4 = st.columns(4)
     k1.markdown(_kpi_card("Registered Shops", f"{total_shops}", "Active commercial accounts"), unsafe_allow_html=True)
     k2.markdown(_kpi_card("Total kWh Analyzed", f"{total_kwh:,.0f} kWh", "Monthly metered load"), unsafe_allow_html=True)
-    k3.markdown(_kpi_card("Aggregate Savings Found", f"₹{total_savings:,.0f}/mo", f"₹{total_savings*12:,.0f}/yr platform-wide", "positive"), unsafe_allow_html=True)
+    k3.markdown(_kpi_card("Aggregate Savings Found", f"₹{total_savings:,.0f}/mo", f"₹{total_savings*12:,.0f}/yr platform-wide", "positive", accent="rose"), unsafe_allow_html=True)
     k4.markdown(_kpi_card("Solar Capacity Identified", f"{total_solar_kwp:.2f} kWp", "Rooftop PV pipeline"), unsafe_allow_html=True)
 
     st.write("")
@@ -149,6 +164,7 @@ def _render_platform_overview(
         st.info("No shop owner accounts registered yet.")
         return
 
+    chart_colors = [p["cerulean"], p["neon_rose"], "#38BDF8", "#FB7185", "#10B981"]
     c1, c2 = st.columns(2)
     with c1:
         city_agg = shops_df.groupby("City", as_index=False)[["Monthly Units (kWh)", "Savings Identified (₹/mo)"]].sum()
@@ -157,9 +173,15 @@ def _render_platform_overview(
             x="City",
             y="Savings Identified (₹/mo)",
             title="Monthly Savings Identified by City (₹)",
-            color_discrete_sequence=["#0F766E"],
+            template=p["plotly_template"],
+            color_discrete_sequence=[p["cerulean"]],
         )
-        fig_city.update_layout(plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", height=330)
+        fig_city.update_layout(
+            plot_bgcolor="rgba(0,0,0,0)",
+            paper_bgcolor="rgba(0,0,0,0)",
+            font=dict(color=p["text"]),
+            height=330,
+        )
         st.plotly_chart(fig_city, use_container_width=True)
 
     with c2:
@@ -170,9 +192,15 @@ def _render_platform_overview(
             values="Monthly Bill (₹)",
             hole=0.5,
             title="Monthly Electricity Spend by Segment",
-            color_discrete_sequence=["#0F766E", "#0D9488", "#F59E0B", "#3B82F6", "#64748B"],
+            template=p["plotly_template"],
+            color_discrete_sequence=chart_colors,
         )
-        fig_btype.update_layout(plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", height=330)
+        fig_btype.update_layout(
+            plot_bgcolor="rgba(0,0,0,0)",
+            paper_bgcolor="rgba(0,0,0,0)",
+            font=dict(color=p["text"]),
+            height=330,
+        )
         st.plotly_chart(fig_btype, use_container_width=True)
 
 
@@ -298,9 +326,9 @@ def _render_master_config(cities_list: list[dict[str, Any]]) -> None:
                     st.error(str(exc))
 
         if presets:
-            del_preset_name = st.selectbox("Remove Preset", options=[p["name"] for p in presets], key="del_preset_sel")
+            del_preset_name = st.selectbox("Remove Preset", options=[pr["name"] for pr in presets], key="del_preset_sel")
             if st.button("Delete Selected Preset"):
-                target_p = next((p for p in presets if p["name"] == del_preset_name), None)
+                target_p = next((pr for pr in presets if pr["name"] == del_preset_name), None)
                 if target_p:
                     delete_appliance_preset(target_p["id"])
                     st.success(f"Deleted preset '{del_preset_name}'.")

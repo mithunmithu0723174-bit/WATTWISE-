@@ -109,7 +109,13 @@ def compute_shop_analytics(
     )
 
     # 3. Waste Found
-    op_hours = float(max(0, min(24, profile.close_hour - profile.open_hour)))
+    if profile.close_hour > profile.open_hour:
+        op_hours = float(profile.close_hour - profile.open_hour)
+    elif profile.close_hour < profile.open_hour:
+        op_hours = float((24 - profile.open_hour) + profile.close_hour)
+    else:
+        op_hours = 24.0
+    op_hours = float(max(0.0, min(24.0, op_hours)))
     waste_items = detect_waste(
         calibrated_df,
         tariff_spec,

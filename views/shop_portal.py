@@ -19,6 +19,7 @@ from database import (
     replace_appliances,
     save_shop_profile,
 )
+from theme import get_palette, render_theme_toggle
 
 
 def _svg_header(icon_svg: str, title: str, subtitle: str) -> None:
@@ -36,10 +37,11 @@ def _svg_header(icon_svg: str, title: str, subtitle: str) -> None:
     )
 
 
-def _kpi_card(label: str, value: str, delta: str = "", tone: str = "default") -> str:
+def _kpi_card(label: str, value: str, delta: str = "", tone: str = "default", accent: str = "cerulean") -> str:
     delta_html = f'<div class="ww-kpi-delta ww-tone-{tone}">{delta}</div>' if delta else ""
+    accent_cls = " ww-accent-rose" if accent == "rose" else ""
     return (
-        f'<div class="ww-kpi-card">'
+        f'<div class="ww-kpi-card{accent_cls}">'
         f'<div class="ww-kpi-label">{label}</div>'
         f'<div class="ww-kpi-value">{value}</div>'
         f'{delta_html}'
@@ -48,7 +50,7 @@ def _kpi_card(label: str, value: str, delta: str = "", tone: str = "default") ->
 
 
 def render_shop_portal(auth_user: dict[str, Any]) -> None:
-    """Render the full Shop Owner Portal with sidebar, tabs, and AI Energy Advisor."""
+    """Render the full Shop Owner Portal with sidebar, pill navigation, and AI Advisor."""
     user, profile, appliances = get_shop_data(int(auth_user["id"]))
     if user is None or profile is None:
         st.error("Unable to load shop profile from database.")
@@ -57,18 +59,19 @@ def render_shop_portal(auth_user: dict[str, Any]) -> None:
             st.rerun()
         return
 
+    p = get_palette()
     cities_list = get_city_solar_yields()
     city_yield_map = {c["city"]: c for c in cities_list}
     analytics = compute_shop_analytics(user, profile, appliances, city_yield_map)
 
     # ------------------------------------------------------------------
-    # Sidebar: User Profile, Live Summary Metrics, Logout
+    # Sidebar: Brand, Theme Toggle, User Profile, Snapshot, Logout
     # ------------------------------------------------------------------
     with st.sidebar:
         st.markdown(
             f"""
             <div class="ww-sidebar-brand">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="{p['cerulean']}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
                     <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
                 </svg>
                 <span>WattWise</span>
@@ -83,6 +86,9 @@ def render_shop_portal(auth_user: dict[str, Any]) -> None:
             """,
             unsafe_allow_html=True,
         )
+
+        render_theme_toggle(key="theme_toggle_shop")
+        st.write("")
 
         st.markdown("##### Live Shop Snapshot")
         s1, s2 = st.columns(2)
@@ -99,9 +105,9 @@ def render_shop_portal(auth_user: dict[str, Any]) -> None:
             st.rerun()
 
     # ------------------------------------------------------------------
-    # Top Navigation Tabs
+    # Pill Page Navigation (prevents chat_input bleed & cross-tab reruns)
     # ------------------------------------------------------------------
-    tabs = st.tabs([
+    pages = [
         "Money Flow",
         "Waste Found",
         "Schedule Tweaks",
@@ -109,25 +115,32 @@ def render_shop_portal(auth_user: dict[str, Any]) -> None:
         "Action Plan",
         "My Shop & Appliances",
         "AI Energy Advisor",
-    ])
+    ]
+    active_page = st.radio(
+        "Shop Navigation",
+        options=pages,
+        horizontal=True,
+        label_visibility="collapsed",
+        key="shop_nav_page",
+    )
 
-    with tabs[0]:
-        _render_money_flow(profile, analytics)
-    with tabs[1]:
+    if active_page == "Money Flow":
+        _render_money_flow(profile, analytics, p)
+    elif active_page == "Waste Found":
         _render_waste_found(profile, analytics)
-    with tabs[2]:
-        _render_schedule_tweaks(profile, analytics)
-    with tabs[3]:
-        _render_solar_battery(user, profile, analytics)
-    with tabs[4]:
+    elif active_page == "Schedule Tweaks":
+        _render_schedule_tweaks(analytics, p)
+    elif active_page == "Solar & Battery":
+        _render_solar_battery(user, analytics, p)
+    elif active_page == "Action Plan":
         _render_action_plan(analytics)
-    with tabs[5]:
+    elif active_page == "My Shop & Appliances":
         _render_shop_editor(user, profile, appliances, cities_list)
-    with tabs[6]:
+    elif active_page == "AI Energy Advisor":
         _render_ai_advisor(auth_user, profile, analytics)
 
 
-def _render_money_flow(profile: Any, analytics: dict[str, Any]) -> None:
+def _render_money_flow(profile: Any, analytics: dict[str, Any], p: dict[str, str]) -> None:
     _svg_header(
         '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>',
         "Money Flow & Consumption Breakdown",
@@ -138,7 +151,7 @@ def _render_money_flow(profile: Any, analytics: dict[str, Any]) -> None:
     k1, k2, k3, k4 = st.columns(4)
     k1.markdown(_kpi_card("Actual Monthly Bill", f"₹{profile.monthly_bill:,.0f}", f"{profile.monthly_units:,.0f} kWh billed"), unsafe_allow_html=True)
     k2.markdown(_kpi_card("Effective Rate", f"₹{analytics['effective_rate']:.2f}/kWh", f"Tariff: {profile.tariff_type.upper()}"), unsafe_allow_html=True)
-    k3.markdown(_kpi_card("Calibration Factor", f"{analytics['scaling_factor']:.2f}x", f"Bill gap: {analytics['gap_pct']:+.1f}%"), unsafe_allow_html=True)
+    k3.markdown(_kpi_card("Calibration Factor", f"{analytics['scaling_factor']:.2f}x", f"Bill gap: {analytics['gap_pct']:+.1f}%", accent="rose"), unsafe_allow_html=True)
     k4.markdown(_kpi_card("Duty & Fixed Charges", f"₹{cost_res['fixed_charge'] + analytics['duty_tax_inr']:,.0f}", f"Fixed ₹{cost_res['fixed_charge']:.0f} + {profile.duty_tax_pct:.1f}% tax"), unsafe_allow_html=True)
 
     st.write("")
@@ -147,6 +160,7 @@ def _render_money_flow(profile: Any, analytics: dict[str, Any]) -> None:
         st.info("Add appliances in **My Shop & Appliances** to view your consumption breakdown.")
         return
 
+    chart_colors = [p["cerulean"], p["neon_rose"], "#38BDF8", "#FB7185", "#10B981", "#A855F7"]
     c1, c2 = st.columns([1.2, 1])
     with c1:
         sorted_df = cal_df.sort_values(by="cost_month", ascending=True)
@@ -158,12 +172,14 @@ def _render_money_flow(profile: Any, analytics: dict[str, Any]) -> None:
             color="category",
             title="Monthly Cost by Appliance (₹)",
             labels={"cost_month": "Monthly Cost (₹)", "name": ""},
-            color_discrete_sequence=["#0F766E", "#0D9488", "#14B8A6", "#F59E0B", "#64748B", "#334155"],
+            template=p["plotly_template"],
+            color_discrete_sequence=chart_colors,
         )
         fig_bar.update_layout(
             plot_bgcolor="rgba(0,0,0,0)",
             paper_bgcolor="rgba(0,0,0,0)",
-            margin=dict(l=10, r=10, t=40, b=10),
+            font=dict(color=p["text"]),
+            margin=dict(l=10, r=10, t=42, b=10),
             legend_title_text="Category",
             height=360,
         )
@@ -177,12 +193,14 @@ def _render_money_flow(profile: Any, analytics: dict[str, Any]) -> None:
             values="cost_month",
             hole=0.52,
             title="Share of Energy Spend by Category",
-            color_discrete_sequence=["#0F766E", "#0D9488", "#F59E0B", "#3B82F6", "#64748B"],
+            template=p["plotly_template"],
+            color_discrete_sequence=chart_colors,
         )
         fig_pie.update_layout(
             plot_bgcolor="rgba(0,0,0,0)",
             paper_bgcolor="rgba(0,0,0,0)",
-            margin=dict(l=10, r=10, t=40, b=10),
+            font=dict(color=p["text"]),
+            margin=dict(l=10, r=10, t=42, b=10),
             height=360,
         )
         st.plotly_chart(fig_pie, use_container_width=True)
@@ -217,9 +235,9 @@ def _render_waste_found(profile: Any, analytics: dict[str, Any]) -> None:
     waste_items = analytics["waste_items"]
     bill_pct = (analytics["total_waste_rs"] / max(1.0, profile.monthly_bill)) * 100.0
     k1, k2, k3 = st.columns(3)
-    k1.markdown(_kpi_card("Monthly Waste Found", f"₹{analytics['total_waste_rs']:,.0f}/mo", f"{bill_pct:.1f}% of monthly bill", "warning"), unsafe_allow_html=True)
+    k1.markdown(_kpi_card("Monthly Waste Found", f"₹{analytics['total_waste_rs']:,.0f}/mo", f"{bill_pct:.1f}% of monthly bill", "warning", accent="rose"), unsafe_allow_html=True)
     k2.markdown(_kpi_card("Wasted Energy", f"{analytics['total_waste_kwh']:.1f} kWh/mo", f"₹{analytics['total_waste_rs']*12:,.0f}/year potential savings", "positive"), unsafe_allow_html=True)
-    k3.markdown(_kpi_card("After-Hours Leakage", f"₹{analytics['after_hours_waste_rs']:,.0f}/mo", f"Outside {profile.open_hour:02d}:00–{profile.close_hour:02d}:00"), unsafe_allow_html=True)
+    k3.markdown(_kpi_card("After-Hours Leakage", f"₹{analytics['after_hours_waste_rs']:,.0f}/mo", f"Outside {profile.open_hour:02d}:00–{profile.close_hour:02d}:00", "warning", accent="rose"), unsafe_allow_html=True)
 
     st.write("")
     if not waste_items:
@@ -240,7 +258,7 @@ def _render_waste_found(profile: Any, analytics: dict[str, Any]) -> None:
                 st.code(item["formula"], language="text")
 
 
-def _render_schedule_tweaks(profile: Any, analytics: dict[str, Any]) -> None:
+def _render_schedule_tweaks(analytics: dict[str, Any], p: dict[str, str]) -> None:
     _svg_header(
         '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
         "Schedule Optimization Simulator",
@@ -261,10 +279,12 @@ def _render_schedule_tweaks(profile: Any, analytics: dict[str, Any]) -> None:
         key="schedule_sim_editor",
     )
 
-    # Validate peak_hours <= hours_per_day safely for simulation
+    # Sanitize NaN/bounds before calling compare_schedule
     safe_after = edited_df.copy()
-    safe_after["hours_per_day"] = safe_after["hours_per_day"].clip(lower=0.0, upper=24.0)
+    safe_after["hours_per_day"] = pd.to_numeric(safe_after["hours_per_day"], errors="coerce").fillna(0.0).clip(lower=0.0, upper=24.0)
+    safe_after["peak_hours"] = pd.to_numeric(safe_after["peak_hours"], errors="coerce").fillna(0.0)
     safe_after["peak_hours"] = safe_after[["peak_hours", "hours_per_day"]].min(axis=1).clip(lower=0.0)
+    safe_after["after_hours"] = safe_after["after_hours"].fillna(False).astype(bool)
 
     sim = run_schedule_comparison(
         raw_df,
@@ -276,20 +296,22 @@ def _render_schedule_tweaks(profile: Any, analytics: dict[str, Any]) -> None:
     m1, m2, m3, m4 = st.columns(4)
     m1.markdown(_kpi_card("Current Schedule Cost", f"₹{sim['before_cost']:,.0f}/mo", f"{sim['before_kwh']:.1f} kWh"), unsafe_allow_html=True)
     m2.markdown(_kpi_card("Proposed Schedule Cost", f"₹{sim['after_cost']:,.0f}/mo", f"{sim['after_kwh']:.1f} kWh"), unsafe_allow_html=True)
-    m3.markdown(_kpi_card("Monthly Savings", f"₹{sim['savings']:,.0f}/mo", f"{sim['savings_pct']:.1f}% reduction", "positive"), unsafe_allow_html=True)
+    m3.markdown(_kpi_card("Monthly Savings", f"₹{sim['savings']:,.0f}/mo", f"{sim['savings_pct']:.1f}% reduction", "positive", accent="rose"), unsafe_allow_html=True)
     m4.markdown(_kpi_card("Annualized Savings", f"₹{sim['savings']*12:,.0f}/yr", f"{sim['kwh_saved']:.1f} kWh/mo saved"), unsafe_allow_html=True)
 
     fig = go.Figure(
         data=[
-            go.Bar(name="Before (Current)", x=["Monthly Cost (₹)", "Monthly Energy (kWh)"], y=[sim["before_cost"], sim["before_kwh"]], marker_color="#64748B"),
-            go.Bar(name="After (Optimized)", x=["Monthly Cost (₹)", "Monthly Energy (kWh)"], y=[sim["after_cost"], sim["after_kwh"]], marker_color="#0F766E"),
+            go.Bar(name="Before (Current)", x=["Monthly Cost (₹)", "Monthly Energy (kWh)"], y=[sim["before_cost"], sim["before_kwh"]], marker_color=p["neon_rose"]),
+            go.Bar(name="After (Optimized)", x=["Monthly Cost (₹)", "Monthly Energy (kWh)"], y=[sim["after_cost"], sim["after_kwh"]], marker_color=p["cerulean"]),
         ]
     )
     fig.update_layout(
         barmode="group",
+        template=p["plotly_template"],
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
-        height=300,
+        font=dict(color=p["text"]),
+        height=310,
         margin=dict(l=10, r=10, t=30, b=10),
     )
     st.plotly_chart(fig, use_container_width=True)
@@ -297,7 +319,7 @@ def _render_schedule_tweaks(profile: Any, analytics: dict[str, Any]) -> None:
         st.code(sim["formula"], language="text")
 
 
-def _render_solar_battery(user: Any, profile: Any, analytics: dict[str, Any]) -> None:
+def _render_solar_battery(user: Any, analytics: dict[str, Any], p: dict[str, str]) -> None:
     _svg_header(
         '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/></svg>',
         f"Rooftop Solar & Battery Sizing ({user.city})",
@@ -312,7 +334,7 @@ def _render_solar_battery(user: Any, profile: Any, analytics: dict[str, Any]) ->
     k1, k2, k3, k4 = st.columns(4)
     k1.markdown(_kpi_card("Recommended System", f"{sizing['recommended_kwp']:.2f} kWp", f"~{sizing['estimated_panels_count']} panels (550W)"), unsafe_allow_html=True)
     k2.markdown(_kpi_card("Solar-Only Savings", f"₹{so['annual_savings_inr']:,.0f}/yr", f"Payback: {so['payback_years']:.1f} yrs" if so["payback_years"] else "Payback >25 yrs", "positive"), unsafe_allow_html=True)
-    k3.markdown(_kpi_card("25-Yr Net Profit", f"₹{so['net_25yr_profit_inr']:,.0f}", f"ROI: {so['roi_25yr_pct']:.0f}%" if so["roi_25yr_pct"] else ""), unsafe_allow_html=True)
+    k3.markdown(_kpi_card("25-Yr Net Profit", f"₹{so['net_25yr_profit_inr']:,.0f}", f"ROI: {so['roi_25yr_pct']:.0f}%" if so["roi_25yr_pct"] else "", accent="rose"), unsafe_allow_html=True)
     k4.markdown(_kpi_card("CO₂ Offset", f"{so['co2_avoided_kg_yr']/1000:.1f} t/yr", f"Limiting factor: {sizing['limiting_factor']}"), unsafe_allow_html=True)
 
     st.write("")
@@ -353,17 +375,19 @@ def _render_solar_battery(user: Any, profile: Any, analytics: dict[str, Any]) ->
     years = pb["years"]
     series = pb["cumulative_cash_flows"]
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=years, y=series["solar_only"], mode="lines+markers", name="Solar Only", line=dict(color="#0F766E", width=3)))
-    fig.add_trace(go.Scatter(x=years, y=series["solar_plus_battery"], mode="lines", name="Solar + Battery", line=dict(color="#F59E0B", width=2.5)))
-    fig.add_hline(y=0, line_dash="dash", line_color="#94A3B8")
+    fig.add_trace(go.Scatter(x=years, y=series["solar_only"], mode="lines+markers", name="Solar Only", line=dict(color=p["cerulean"], width=3)))
+    fig.add_trace(go.Scatter(x=years, y=series["solar_plus_battery"], mode="lines", name="Solar + Battery", line=dict(color=p["neon_rose"], width=2.5)))
+    fig.add_hline(y=0, line_dash="dash", line_color=p["muted"])
     fig.update_layout(
         title="25-Year Cumulative Net Cash Flow (₹)",
         xaxis_title="Year",
         yaxis_title="Cumulative Cash Flow (₹)",
+        template=p["plotly_template"],
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=p["text"]),
         height=340,
-        margin=dict(l=10, r=10, t=40, b=10),
+        margin=dict(l=10, r=10, t=42, b=10),
     )
     st.plotly_chart(fig, use_container_width=True)
 
@@ -389,7 +413,7 @@ def _render_action_plan(analytics: dict[str, Any]) -> None:
 
     c1, c2 = st.columns(2)
     c1.markdown(_kpi_card("Total Actionable Monthly Savings", f"₹{total_mo:,.0f}/mo", f"{len(plan)} prioritized actions", "positive"), unsafe_allow_html=True)
-    c2.markdown(_kpi_card("Total Annual Savings Potential", f"₹{total_yr:,.0f}/yr", "Combined efficiency + solar"), unsafe_allow_html=True)
+    c2.markdown(_kpi_card("Total Annual Savings Potential", f"₹{total_yr:,.0f}/yr", "Combined efficiency + solar", accent="rose"), unsafe_allow_html=True)
     st.write("")
 
     st.dataframe(
@@ -489,14 +513,13 @@ def _render_shop_editor(user: Any, profile: Any, appliances: list[Any], cities_l
     st.divider()
     st.subheader("2. Appliance Inventory")
 
-    # Quick-add from Admin Presets
     presets = get_appliance_presets()
     if presets:
         pcol1, pcol2 = st.columns([3, 1])
-        preset_names = [p["name"] for p in presets]
+        preset_names = [pr["name"] for pr in presets]
         chosen_preset = pcol1.selectbox("Quick-Add Appliance Template (Admin Presets)", options=preset_names)
         if pcol2.button("Add Preset", use_container_width=True):
-            match = next((p for p in presets if p["name"] == chosen_preset), None)
+            match = next((pr for pr in presets if pr["name"] == chosen_preset), None)
             if match:
                 current_items = [
                     {
@@ -536,14 +559,15 @@ def _render_shop_editor(user: Any, profile: Any, appliances: list[Any], cities_l
         use_container_width=True,
         column_config={
             "name": st.column_config.TextColumn("Appliance Name", required=True),
-            "watts": st.column_config.NumberColumn("Watts", min_value=0.0, step=10.0, required=True),
-            "quantity": st.column_config.NumberColumn("Qty", min_value=0, step=1, required=True),
-            "daily_hours": st.column_config.NumberColumn("Daily Hrs", min_value=0.0, max_value=24.0, step=0.5, required=True),
-            "peak_hours": st.column_config.NumberColumn("Peak Hrs", min_value=0.0, max_value=24.0, step=0.5, required=True),
-            "after_hours": st.column_config.CheckboxColumn("After-Hours?"),
+            "watts": st.column_config.NumberColumn("Watts", min_value=0.0, step=10.0, default=100.0, required=True),
+            "quantity": st.column_config.NumberColumn("Qty", min_value=0, step=1, default=1, required=True),
+            "daily_hours": st.column_config.NumberColumn("Daily Hrs", min_value=0.0, max_value=24.0, step=0.5, default=8.0, required=True),
+            "peak_hours": st.column_config.NumberColumn("Peak Hrs", min_value=0.0, max_value=24.0, step=0.5, default=2.0, required=True),
+            "after_hours": st.column_config.CheckboxColumn("After-Hours?", default=False),
             "category": st.column_config.SelectboxColumn(
                 "Category",
                 options=["refrigeration", "cooling", "lighting", "ventilation", "motor", "other"],
+                default="other",
                 required=True,
             ),
         },
@@ -551,7 +575,17 @@ def _render_shop_editor(user: Any, profile: Any, appliances: list[Any], cities_l
     )
 
     if st.button("Save Appliance Inventory to Database", type="primary"):
-        records = edited_apps.dropna(subset=["name"]).to_dict(orient="records")
+        clean_apps = edited_apps.copy()
+        clean_apps["name"] = clean_apps["name"].astype(str).str.strip()
+        clean_apps = clean_apps[(clean_apps["name"] != "") & (clean_apps["name"].str.lower() != "none") & (clean_apps["name"].str.lower() != "nan")]
+        clean_apps["watts"] = pd.to_numeric(clean_apps["watts"], errors="coerce").fillna(100.0).clip(lower=0.0)
+        clean_apps["quantity"] = pd.to_numeric(clean_apps["quantity"], errors="coerce").fillna(1).astype(int).clip(lower=0)
+        clean_apps["daily_hours"] = pd.to_numeric(clean_apps["daily_hours"], errors="coerce").fillna(8.0).clip(lower=0.0, upper=24.0)
+        clean_apps["peak_hours"] = pd.to_numeric(clean_apps["peak_hours"], errors="coerce").fillna(0.0).clip(lower=0.0, upper=24.0)
+        clean_apps["after_hours"] = clean_apps["after_hours"].fillna(False).astype(bool)
+        clean_apps["category"] = clean_apps["category"].fillna("other").astype(str)
+
+        records = clean_apps.to_dict(orient="records")
         replace_appliances(user.id, records)
         st.success(f"Saved {len(records)} appliances to database!")
         st.rerun()
@@ -577,7 +611,6 @@ def _render_ai_advisor(auth_user: dict[str, Any], profile: Any, analytics: dict[
             }
         ]
 
-    # Quick prompt buttons
     q1, q2, q3 = st.columns(3)
     quick_prompt = None
     if q1.button("Where am I wasting money?", use_container_width=True):
@@ -596,9 +629,6 @@ def _render_ai_advisor(auth_user: dict[str, Any], profile: Any, analytics: dict[
 
     if prompt_to_run:
         st.session_state["chat_history"].append({"role": "user", "content": prompt_to_run})
-        with st.chat_message("user"):
-            st.markdown(prompt_to_run)
-
         reply = ask_energy_advisor(
             prompt_to_run,
             st.session_state["chat_history"],
@@ -607,5 +637,4 @@ def _render_ai_advisor(auth_user: dict[str, Any], profile: Any, analytics: dict[
             analytics,
         )
         st.session_state["chat_history"].append({"role": "assistant", "content": reply})
-        with st.chat_message("assistant"):
-            st.markdown(reply)
+        st.rerun()
