@@ -22,6 +22,45 @@ from database import (
 from theme import get_palette, render_theme_toggle
 
 
+def _bump_cache() -> None:
+    st.session_state["cache_epoch"] = int(st.session_state.get("cache_epoch", 0)) + 1
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _load_admin_bundle(cache_epoch: int) -> dict[str, Any]:
+    """Load all registered shops, platform metrics, cities, and presets once per epoch."""
+    _ = cache_epoch
+    cities_list = get_city_solar_yields()
+    presets = get_appliance_presets()
+    city_yield_map = {c["city"]: c for c in cities_list}
+    shops_raw = get_all_shops_with_details()
+
+    shop_rows: list[dict[str, Any]] = []
+    for user, profile, appliances in shops_raw:
+        if profile is None:
+            continue
+        analytics = compute_shop_analytics(user, profile, appliances, city_yield_map)
+        shop_rows.append({
+            "Shop Name": user.shop_name,
+            "Username": user.username,
+            "City": user.city,
+            "Business Type": profile.business_type,
+            "Connected Load (kW)": round(analytics["connected_load_kw"], 2),
+            "Monthly Units (kWh)": round(profile.monthly_units, 1),
+            "Monthly Bill (₹)": round(profile.monthly_bill, 0),
+            "Savings Identified (₹/mo)": round(analytics["total_waste_rs"], 0),
+            "Solar Potential (kWp)": round(analytics["solar_sizing"]["recommended_kwp"], 2),
+            "Appliances": len(appliances),
+        })
+
+    shops_df = pd.DataFrame(shop_rows)
+    return {
+        "cities_list": cities_list,
+        "presets": presets,
+        "shops_df": shops_df,
+    }
+
+
 def _svg_header(icon_svg: str, title: str, subtitle: str) -> None:
     st.markdown(
         f"""
@@ -56,29 +95,12 @@ def render_admin_portal(auth_user: dict[str, Any]) -> None:
         return
 
     p = get_palette()
-    cities_list = get_city_solar_yields()
-    city_yield_map = {c["city"]: c for c in cities_list}
-    shops_raw = get_all_shops_with_details()
+    epoch = int(st.session_state.get("cache_epoch", 0))
+    bundle = _load_admin_bundle(epoch)
+    cities_list = bundle["cities_list"]
+    presets = bundle["presets"]
+    shops_df = bundle["shops_df"]
 
-    shop_rows: list[dict[str, Any]] = []
-    for user, profile, appliances in shops_raw:
-        if profile is None:
-            continue
-        analytics = compute_shop_analytics(user, profile, appliances, city_yield_map)
-        shop_rows.append({
-            "Shop Name": user.shop_name,
-            "Username": user.username,
-            "City": user.city,
-            "Business Type": profile.business_type,
-            "Connected Load (kW)": round(analytics["connected_load_kw"], 2),
-            "Monthly Units (kWh)": round(profile.monthly_units, 1),
-            "Monthly Bill (₹)": round(profile.monthly_bill, 0),
-            "Savings Identified (₹/mo)": round(analytics["total_waste_rs"], 0),
-            "Solar Potential (kWp)": round(analytics["solar_sizing"]["recommended_kwp"], 2),
-            "Appliances": len(appliances),
-        })
-
-    shops_df = pd.DataFrame(shop_rows)
     total_shops = len(shops_df)
     total_kwh = float(shops_df["Monthly Units (kWh)"].sum()) if not shops_df.empty else 0.0
     total_savings = float(shops_df["Savings Identified (₹/mo)"].sum()) if not shops_df.empty else 0.0
@@ -136,7 +158,7 @@ def render_admin_portal(auth_user: dict[str, Any]) -> None:
     elif active_page == "Registered Shops Directory":
         _render_shops_directory(shops_df)
     elif active_page == "Tariff & Solar Master Config":
-        _render_master_config(cities_list)
+        _render_master_config(cities_list, presets)
 
 
 def _render_platform_overview(
@@ -233,19 +255,20 @@ def _render_shops_directory(shops_df: pd.DataFrame) -> None:
         filtered = filtered[filtered["Business Type"].isin(btype_filter)]
 
     st.dataframe(
-        filtered.style.format({
-            "Connected Load (kW)": "{:.2f}",
-            "Monthly Units (kWh)": "{:,.1f}",
-            "Monthly Bill (₹)": "₹{:,.0f}",
-            "Savings Identified (₹/mo)": "₹{:,.0f}",
-            "Solar Potential (kWp)": "{:.2f}",
-        }),
+        filtered,
         use_container_width=True,
         hide_index=True,
+        column_config={
+            "Connected Load (kW)": st.column_config.NumberColumn("Connected Load (kW)", format="%.2f"),
+            "Monthly Units (kWh)": st.column_config.NumberColumn("Monthly Units (kWh)", format="%,.1f"),
+            "Monthly Bill (₹)": st.column_config.NumberColumn("Monthly Bill (₹)", format="₹%,.0f"),
+            "Savings Identified (₹/mo)": st.column_config.NumberColumn("Savings Identified (₹/mo)", format="₹%,.0f"),
+            "Solar Potential (kWp)": st.column_config.NumberColumn("Solar Potential (kWp)", format="%.2f"),
+        },
     )
 
 
-def _render_master_config(cities_list: list[dict[str, Any]]) -> None:
+def _render_master_config(cities_list: list[dict[str, Any]], presets: list[dict[str, Any]]) -> None:
     _svg_header(
         '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
         "Tariff & Solar Master Configuration",
@@ -258,13 +281,14 @@ def _render_master_config(cities_list: list[dict[str, Any]]) -> None:
         st.subheader("City Solar Yields")
         if cities_list:
             st.dataframe(
-                pd.DataFrame(cities_list)[["city", "peak_sun_hours", "subsidy_info"]].rename(columns={
-                    "city": "City",
-                    "peak_sun_hours": "Yield (kWh/kWp/d)",
-                    "subsidy_info": "Subsidy / Net-Metering Info",
-                }),
+                pd.DataFrame(cities_list)[["city", "peak_sun_hours", "subsidy_info"]],
                 use_container_width=True,
                 hide_index=True,
+                column_config={
+                    "city": "City",
+                    "peak_sun_hours": st.column_config.NumberColumn("Yield (kWh/kWp/d)", format="%.2f"),
+                    "subsidy_info": "Subsidy / Net-Metering Info",
+                },
             )
 
         with st.form("city_config_form"):
@@ -275,6 +299,7 @@ def _render_master_config(cities_list: list[dict[str, Any]]) -> None:
             if st.form_submit_button("Save City Config", type="primary"):
                 try:
                     upsert_city_solar_yield(c_name, c_yield, c_sub)
+                    _bump_cache()
                     st.success(f"Saved solar config for '{c_name}'.")
                     st.rerun()
                 except ValueError as exc:
@@ -286,24 +311,25 @@ def _render_master_config(cities_list: list[dict[str, Any]]) -> None:
                 target = next((c for c in cities_list if c["city"] == del_city_name), None)
                 if target:
                     delete_city_solar_yield(target["id"])
+                    _bump_cache()
                     st.success(f"Deleted '{del_city_name}'.")
                     st.rerun()
 
     with col_preset:
         st.subheader("Default Appliance Presets")
-        presets = get_appliance_presets()
         if presets:
             st.dataframe(
-                pd.DataFrame(presets)[["name", "watts", "quantity", "daily_hours", "after_hours", "category"]].rename(columns={
-                    "name": "Template Name",
-                    "watts": "Watts",
-                    "quantity": "Qty",
-                    "daily_hours": "Hrs/Day",
-                    "after_hours": "After-Hrs",
-                    "category": "Category",
-                }),
+                pd.DataFrame(presets)[["name", "watts", "quantity", "daily_hours", "after_hours", "category"]],
                 use_container_width=True,
                 hide_index=True,
+                column_config={
+                    "name": "Template Name",
+                    "watts": st.column_config.NumberColumn("Watts", format="%.0f W"),
+                    "quantity": "Qty",
+                    "daily_hours": st.column_config.NumberColumn("Hrs/Day", format="%.1f h"),
+                    "after_hours": "After-Hrs",
+                    "category": "Category",
+                },
             )
 
         with st.form("preset_config_form"):
@@ -320,6 +346,7 @@ def _render_master_config(cities_list: list[dict[str, Any]]) -> None:
             if st.form_submit_button("Save Appliance Preset", type="primary"):
                 try:
                     upsert_appliance_preset(p_name, p_watts, int(p_qty), p_hrs, min(p_peak, p_hrs), p_ah, p_cat)
+                    _bump_cache()
                     st.success(f"Saved preset '{p_name}'.")
                     st.rerun()
                 except ValueError as exc:
@@ -331,5 +358,6 @@ def _render_master_config(cities_list: list[dict[str, Any]]) -> None:
                 target_p = next((pr for pr in presets if pr["name"] == del_preset_name), None)
                 if target_p:
                     delete_appliance_preset(target_p["id"])
+                    _bump_cache()
                     st.success(f"Deleted preset '{del_preset_name}'.")
                     st.rerun()

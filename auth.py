@@ -39,6 +39,7 @@ def authenticate_user(username: str, password: str) -> dict[str, Any] | None:
 def login_user(user_dict: dict[str, Any]) -> None:
     """Store authenticated user in Streamlit session state."""
     st.session_state["auth_user"] = user_dict
+    st.session_state["cache_epoch"] = int(st.session_state.get("cache_epoch", 0)) + 1
     st.session_state.pop("chat_history", None)
 
 
